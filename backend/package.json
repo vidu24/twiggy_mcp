@@ -8,18 +8,23 @@
     "start": "node dist/index.js",
     "generate:data": "tsx prisma/generateDataset.ts",
     "seed": "tsx prisma/seed.ts",
-    "prisma:push": "prisma generate && prisma db push"
+    "seed:demo": "tsx prisma/seedDemoUsers.ts",
+    "prisma:push": "prisma generate && prisma db push",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@prisma/client": "6",
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",
     "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.3",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.15.21",
     "prisma": "6",
     "tsx": "^4.20.3",

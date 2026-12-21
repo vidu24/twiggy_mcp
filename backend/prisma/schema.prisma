@@ -1,0 +1,159 @@
+// Prisma 6. Keep the datasource URL in this file.
+// Do not upgrade to Prisma 7 (that move drops url from schema.prisma).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Diet {
+  veg
+  nonveg
+  jain
+  eggetarian
+}
+
+enum SpiceLevel {
+  mild
+  medium
+  spicy
+  extra_spicy
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+model User {
+  id            String              @id @default(uuid()) @db.Uuid
+  email         String              @unique
+  passwordHash  String
+  name          String
+  city          String
+  address       String
+  diet          Diet                @default(veg)
+  allergens     String[]
+  budget        Int                 @default(500)
+  isEvalUser    Boolean             @default(false)
+  createdAt     DateTime            @default(now())
+  cart          Cart?
+  confirmations OrderConfirmation[]
+  orders        Order[]
+}
+
+/// Descriptions are stored raw, including planted prompt-injection text.
+/// Sanitization belongs to the Stage 3 guardrails, not the seed.
+model Restaurant {
+  id           String   @id
+  name         String
+  city         String
+  cuisines     String[]
+  rating       Float
+  description  String
+  address      String
+  latitude     Float
+  longitude    Float
+  prepTimeMins Int
+  isOpen       Boolean  @default(true)
+  openingHours String
+  createdAt    DateTime @default(now())
+  dishes       Dish[]
+  carts        Cart[]
+  orders       Order[]
+
+  @@index([city])
+}
+
+model Dish {
+  id           String     @id
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  description  String
+  category     String
+  price        Int
+  diet         Diet
+  jainFriendly Boolean    @default(false)
+  spiceLevel   SpiceLevel
+  allergens    String[]
+  prepTimeMins Int
+  isAvailable  Boolean    @default(true)
+  cartItems    CartItem[]
+
+  @@index([restaurantId])
+  @@index([diet])
+}
+
+model Cart {
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String      @unique @db.Uuid
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId String?
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id])
+  items        CartItem[]
+  updatedAt    DateTime    @updatedAt
+}
+
+model CartItem {
+  id       String @id @default(uuid()) @db.Uuid
+  cartId   String @db.Uuid
+  cart     Cart   @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  dishId   String
+  dish     Dish   @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  quantity Int
+
+  @@unique([cartId, dishId])
+}
+
+model OrderConfirmation {
+  id                       String   @id @default(uuid()) @db.Uuid
+  userId                   String   @db.Uuid
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId             String
+  totalAmount              Int
+  cartSnapshotJson         Json
+  requiresHighValueConfirm Boolean  @default(false)
+  highValueConfirmed       Boolean  @default(false)
+  expiresAt                DateTime
+  used                     Boolean  @default(false)
+  createdAt                DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Order {
+  id              String      @id @default(uuid()) @db.Uuid
+  userId          String      @db.Uuid
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId    String
+  restaurant      Restaurant  @relation(fields: [restaurantId], references: [id])
+  status          OrderStatus @default(PLACED)
+  totalAmount     Int
+  etaMinutes      Int
+  deliveryAddress String
+  confirmationId  String      @unique
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  items           OrderItem[]
+
+  @@index([userId])
+}
+
+model OrderItem {
+  id        String @id @default(uuid()) @db.Uuid
+  orderId   String @db.Uuid
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dishId    String
+  dishName  String
+  unitPrice Int
+  quantity  Int
+}

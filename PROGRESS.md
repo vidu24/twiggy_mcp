@@ -4,4 +4,5 @@
 - Completed: Stage 2 (M1 Auth, User Profile, reusable Bearer auth helper, POST /api/eval/token, demo user seed, auth integration tests)
 - Completed: Stage 3 (M2 Commerce API, M5 Code-Level Guardrails, geo/ETA helper, confirmation & lifecycle engine, unit + integration tests)
 - Completed: Stage 4 (M3 Streamable HTTP MCP Server at /mcp, exact 8 typed tools, atomic cart mutation helper, MCP SDK + raw HTTP integration tests)
-- Next: Stage 5 (M4 Genie Agent + G1 Streaming & Tool Trace + G2 Preference Memory)
+- Completed: Stage 5 (M4 Genie Agent over /mcp, G1 SSE streaming + tool trace, code-level confirmation gate, Gemini @google/genai + optional OpenAI-compat fallback, G2 preference memory, G3 live order SSE, deterministic tests)
+- Next: Stage 6 (Frontend React + Vite + Tailwind Web App)

@@ -6,13 +6,14 @@ The app code lives inside `twiggy_mcp/twiggy_mcp` (the git repo root). Official 
 
 > See [progressreadme.md](progressreadme.md) for the full stage-by-stage summary, [PROGRESS.md](PROGRESS.md) for the quick handoff, and [AI_USAGE_LOG.md](AI_USAGE_LOG.md) for AI usage tracking.
 
-## Current Status (through Stage 4)
+## Current Status (through Stage 5)
 
 - **Stage 1 (Done — `ec4aeb4`):** Repo hygiene (`.gitignore`, `backend/.env.example`), Express + TypeScript + **Prisma v6 (`6.19.3`)** scaffold, PostgreSQL schema pushed to Neon, deterministic synthetic dataset (`120` restaurants, `24` closed, `10` prompt-injected, `3,000` dishes, `40` intents), and idempotent seed script.
 - **Stage 2 (Done — `82f5a37`):** Auth (`bcryptjs` v3 + `HS256` JWT), reusable Bearer auth middleware (`authenticateBearerHeader`), user profile endpoints, unauthenticated `POST /api/eval/token` contract, demo user seed, and 8/8 passing integration tests.
 - **Stage 3 (Done — `236a403`):** M2 Commerce API (`/api/restaurants`, `/api/cart`, `/api/orders`), M5 code-level guardrails (diet/allergen compliance + synonym matching, `> ₹2,000` confirmation, layered read-time prompt-injection sanitizer), geo/ETA helper, restart-safe order lifecycle & atomic confirmation consumption.
-- **Stage 4 (Done — ready to commit):** M3 stateless Streamable HTTP MCP server at `/mcp` (`@modelcontextprotocol/sdk` `1.32.3`), exposing the **exact 8 typed tools**, reusing `authenticateBearerHeader` and Stage 3 services, atomic `mutateCartItem` swap helper, and **25/25 passing tests** (including real MCP SDK client + raw HTTP JSON-RPC).
-- **Not yet built:** Genie agent + streaming/memory (Stage 5), React frontend (Stage 6).
+- **Stage 4 (Done — `16759da`):** M3 stateless Streamable HTTP MCP server at `/mcp` (`@modelcontextprotocol/sdk` `1.32.3`), exposing the **exact 8 typed tools**, reusing `authenticateBearerHeader` and Stage 3 services, atomic `mutateCartItem` swap helper (verified live in MCP Inspector v2.13.0).
+- **Stage 5 (Done — ready to commit):** M4 Genie agent (`@google/genai` `2.32.0` + optional OpenAI-compatible fallback) dogfooding `/mcp`, G1 SSE streaming & persisted tool trace (`ChatSession`/`ChatMessage` synced on Neon), code-level confirmation gate, G2 preference memory (`/api/profile/memory`), G3 live order SSE (`/api/orders/:id/stream`), and **35/35 passing tests**.
+- **Not yet built:** React + Vite + Tailwind web app (Stage 6), deployment & final hardening (Stage 7).
 
 ## Layout
 
@@ -26,17 +27,21 @@ backend/                  Express + TypeScript + Prisma 6 API
     seed.ts               Decoupled, idempotent catalog seed
     seedDemoUsers.ts      Idempotent demo accounts seed
   src/
+    agent/                genie.ts, llmClient.ts, confirmationGate.ts, prompts.ts
     app.ts                Express app, middleware, /health, error handler
     index.ts              Env validation & server startup
     config/               env.ts (Zod), db.ts (Prisma singleton)
     guardrails/           dietAllergen.ts, budget.ts, sanitizer.ts
     mcp/                  server.ts (stateless /mcp), tools.ts (8 typed tools)
     middleware/auth.ts    authenticateBearerHeader, requireAuth & optionalAuth
-    routes/               authRoutes.ts, commerceRoutes.ts, evalRoutes.ts
-    services/             authService.ts, restaurantService.ts, cartService.ts, orderService.ts
+    routes/               authRoutes.ts, commerceRoutes.ts, chatRoutes.ts, evalRoutes.ts
+    services/             authService.ts, restaurantService.ts, cartService.ts, orderService.ts, memoryService.ts
     types/express.d.ts    Request.user augmentation (SafeUser)
     utils/                auth.ts, geo.ts
+  scripts/
+    smokeGenie.ts         Optional live-LLM smoke script (npm run smoke:genie)
   tests/
+    agent.test.ts         Stage 5 confirmation gate + agent/SSE/memory tests (10 tests)
     auth.test.ts          Stage 2 integration tests (8 tests)
     commerce.test.ts      Stage 3 integration tests (7 tests)
     guardrails.test.ts    Stage 3 guardrail & geo unit tests (6 tests)
@@ -145,6 +150,44 @@ Copy the `token` field from the JSON response.
    - **Headers / Authentication:** add header `Authorization` with value `Bearer <TOKEN>`
    - Click **Connect**, then open **Tools → List Tools** to confirm exactly the 8 tools above appear, and run `search_restaurants` / `get_menu` / `add_to_cart` / `view_cart` / `preview_order` / `place_order` / `track_order` / `cancel_order`.
 
+## Genie Agent, SSE Streaming & Memory (Stage 5)
+
+The Genie agent runs through the exact same `/mcp` Streamable HTTP endpoint using `@modelcontextprotocol/sdk` (`Client` + `StreamableHTTPClientTransport`) with the authenticated user's Bearer token.
+
+### Optional LLM Env Vars (`backend/.env`)
+
+LLM vars are optional at process boot (`POST /api/chat` returns `503 LLM_NOT_CONFIGURED` until a key is set):
+
+```env
+LLM_PROVIDER=gemini
+GEMINI_API_KEY="your-google-ai-studio-key"
+GEMINI_MODEL="gemini-3.8-flash"   # Free-tier alternatives: gemini-3.5-flash-lite, gemini-4-hydrogen
+# Optional OpenAI-compatible fallback (Groq / OpenRouter):
+# LLM_PROVIDER=openai_compatible
+# LLM_API_KEY="your-api-key"
+# LLM_BASE_URL="https://api.groq.com/openai/v1"
+# LLM_MODEL="openai/gpt-oss-120b"  # Or qwen/qwen3.8-27b
+# AGENT_MAX_STEPS=8
+```
+
+### Stage 5 Endpoints & SSE Events
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/api/chat` | Bearer | Body `{ message, sessionId? }`. Streams SSE events: `session`, `status`, `tool_call`, `tool_result`, `cart_updated`, `token`, `done`, `error` |
+| `GET` | `/api/chat/sessions` | Bearer | Lists user's chat sessions (newest first) |
+| `GET` | `/api/chat/sessions/:id` | Bearer | Loads owner-scoped session + persisted messages (`toolCallsJson`, `usageJson`) |
+| `DELETE` | `/api/chat/sessions/:id` | Bearer | Deletes owner-scoped session |
+| `GET` | `/api/profile/memory` | Bearer | G2 preference memory re-checked against current diet/allergens/open status |
+| `GET` | `/api/orders/:id/stream` | Bearer | G3 live order status SSE (`order_status` + `: keepalive`, auto-closes at `DELIVERED`/`CANCELLED`) |
+
+Optional live-LLM smoke check (once `GEMINI_API_KEY` is added to `backend/.env`):
+
+```powershell
+cd backend
+npm run smoke:genie
+```
+
 ## Next
 
-**Stage 5:** M4 Genie Agent + G1 Streaming & Tool Trace + G2 Preference Memory.
+**Stage 6:** Frontend (React + Vite + Tailwind web app in `frontend/`).

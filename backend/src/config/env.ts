@@ -3,6 +3,20 @@ import { z } from "zod";
 
 dotenv.config();
 
+const optionalNonEmptyString = z.preprocess((value) => {
+  if (typeof value === "string" && value.trim() === "") {
+    return undefined;
+  }
+  return value;
+}, z.string().min(1).optional());
+
+const optionalUrlString = z.preprocess((value) => {
+  if (typeof value === "string" && value.trim() === "") {
+    return undefined;
+  }
+  return value;
+}, z.string().url().optional());
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(16),
@@ -25,6 +39,29 @@ const envSchema = z.object({
     }
     return value;
   }, z.coerce.number().int().positive()),
+  LLM_PROVIDER: z.preprocess((value) => {
+    if (value === undefined || value === "") {
+      return "gemini";
+    }
+    return value;
+  }, z.enum(["gemini", "openai_compatible"])),
+  GEMINI_API_KEY: optionalNonEmptyString,
+  GEMINI_MODEL: z.preprocess((value) => {
+    if (value === undefined || value === "") {
+      return "gemini-3.8-flash";
+    }
+    return value;
+  }, z.string().min(1)),
+  LLM_API_KEY: optionalNonEmptyString,
+  LLM_BASE_URL: optionalUrlString,
+  LLM_MODEL: optionalNonEmptyString,
+  MCP_INTERNAL_BASE_URL: optionalUrlString,
+  AGENT_MAX_STEPS: z.preprocess((value) => {
+    if (value === undefined || value === "") {
+      return "8";
+    }
+    return value;
+  }, z.coerce.number().int().min(1).max(15)),
 });
 
 const parsed = envSchema.safeParse(process.env);

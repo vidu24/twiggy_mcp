@@ -9,8 +9,8 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 | 1 | Repo hygiene, backend init (Prisma v6), synthetic dataset, schema & seed | Completed | `ec4aeb4` |
 | 2 | M1 Auth, User Profile, `POST /api/eval/token`, demo seed & integration tests | Completed | `82f5a37` |
 | 3 | M2 Commerce API + M5 Code-Level Guardrails | Completed | `236a403` |
-| 4 | Streamable HTTP MCP Server (`/mcp`, exact 8 tools) | Completed | Ready to commit |
-| 5 | Genie Web Agent | Pending | — |
+| 4 | Streamable HTTP MCP Server (`/mcp`, exact 8 tools) | Completed | `16759da` |
+| 5 | Genie Web Agent (`@google/genai`), G1 SSE, G2 Memory, G3 Order SSE | Completed | Ready to commit |
 | 6 | Frontend (React + Vite + Tailwind) | Pending | — |
 | 7 | End-to-end hardening, deployment & final verification | Pending | — |
 
@@ -116,7 +116,7 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 
 ## Stage 4 — M3 Remote Streamable HTTP MCP Server (`/mcp`)
 
-**Status:** Completed (ready to commit) — `2026-12-22`
+**Status:** Completed (`16759da`) — `2026-12-22`
 
 ### Summary
 - Installed `@modelcontextprotocol/sdk` (`1.32.3`), which declares `peerDependencies.zod: "^3.25 || ^4.0"` — directly compatible with the existing `zod` (`3.25.76`). Prisma stayed pinned at `6.19.3`.
@@ -149,5 +149,37 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 - Live MCP Inspector v2.13.0 check (`MCP 2025-11-25`, Streamable HTTP + Bearer auth) passed: `POST /mcp` `initialize` (`200 OK`), `notifications/initialized` (`202 Accepted`), `GET /mcp` (`405 Method Not Allowed`), and `tools/list` (`200 OK`).
 - Secret scan on all Stage 4 files: only the two redaction regexes in `mcp/server.ts` and `mcp/tools.ts`. No `data/` files modified; Prisma stayed pinned at `6.19.3`.
 
+## Stage 5 — M4 Genie Agent + G1 Streaming/Trace + G2 Memory + G3 Live Order SSE
+
+**Status:** Completed (ready to commit) — `2026-12-22`
+
+### Summary
+- Installed `@google/genai` (`2.32.0`, pinned `< 3.0.0`; did **not** install deprecated `@google/generative-ai` or `openai`). Prisma stayed pinned at `6.19.3`.
+- Extended `backend/src/config/env.ts` (and commented placeholders in `backend/.env.example`) with optional LLM env vars (`LLM_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL="gemini-3.8-flash"`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `MCP_INTERNAL_BASE_URL`, `AGENT_MAX_STEPS=8`). Backend boots and Stage 2–4 tests pass with no LLM key; `/api/chat` returns `503 LLM_NOT_CONFIGURED` until a key is set.
+- Added additive `ChatSession` and `ChatMessage` models in `backend/prisma/schema.prisma` (with `User.chatSessions` relation, cascade deletes, indexes, pending confirmation fields, `toolCallsJson`, and `usageJson`) and synced to Neon Postgres via `npx prisma db push` (`2.06s`, no data wiped).
+- Implemented **G2 Preference Memory** (`backend/src/services/memoryService.ts` + `GET /api/profile/memory`): reads last 20 non-cancelled orders, re-validates every dish against **current** `diet`, `allergens`, `isAvailable`, and `restaurant.isOpen` via Stage 3 guardrails, and sanitizes restaurant copy.
+- Implemented **code-level confirmation gate** (`backend/src/agent/confirmationGate.ts`): `isExplicitYesConfirmation`, `isExplicitHighValueConfirmation`, and `checkPlaceOrderGate` (blocks skipped/mismatched `preview_order`, same-turn `preview_order` + `place_order`, hedged/edit replies like `"yes, add a drink"`, and unwarned `> ₹2,000` orders; code controls `confirmHighValue`).
+- Implemented **LLM abstraction** (`backend/src/agent/llmClient.ts`):
+  - `GeminiLlmClient` using `@google/genai` `ai.models.generateContentStream` with `parametersJsonSchema` (stripping unsupported `$schema`/`additionalProperties`/`$id`), verbatim replay of returned `Content` objects (preserving `thoughtSignature` across sequential/parallel tool calls), matching `functionCall.id` on `functionResponse`, transient `429`/`503` backoff (`500ms`, `1500ms`), API-key redaction, and transparent cost estimate (`gemini-3.8-flash` pre-2027 promo rate `$0.75 / $3.75` per 1M tokens, flagged `isFreeTierEstimate: true`).
+  - `OpenAICompatibleLlmClient` fallback using native `fetch` (for Groq/OpenRouter).
+- Implemented **system prompt** (`backend/src/agent/prompts.ts`) with user profile, G2 memory recall, Ask-vs-Act (1 clarifying question when ambiguous), multi-turn edit cues, mandatory preview + `"yes"` rule, prompt-injection boundary, and Hinglish-friendly tone.
+- Implemented **Genie agent loop** (`backend/src/agent/genie.ts`): dogfoods the exact `/mcp` endpoint using `@modelcontextprotocol/sdk` (`Client` + `StreamableHTTPClientTransport`) with the user's Bearer token, tracks tool trace/usage, enforces `checkPlaceOrderGate`, guarantees high-value `> ₹2,000` warnings before setting `pendingHighValueWarned: true`, invalidates stale previews on `add_to_cart`, emits SSE events (`session`, `status`, `tool_call`, `tool_result`, `cart_updated`, `token`, `done`), and persists messages in Postgres.
+- Mounted routes in `backend/src/routes/chatRoutes.ts` (`POST /api/chat` SSE, `GET /api/chat/sessions`, `GET /api/chat/sessions/:id`, `DELETE /api/chat/sessions/:id`, `GET /api/profile/memory`, and **G3** `GET /api/orders/:id/stream` live order SSE using Bearer auth + keepalive + auto-close on `DELIVERED`/`CANCELLED`).
+- Added deterministic tests (`backend/tests/agent.test.ts` — 10 tests: 2 confirmation-gate unit + 8 full `/mcp` + SSE + memory + isolation integration tests using a mock `LlmClient`) and optional live-LLM smoke script (`backend/scripts/smokeGenie.ts`, `npm run smoke:genie`).
+
+### Key Files
+- Created: `backend/src/agent/confirmationGate.ts`, `backend/src/agent/llmClient.ts`, `backend/src/agent/prompts.ts`, `backend/src/agent/genie.ts`, `backend/src/services/memoryService.ts`, `backend/src/routes/chatRoutes.ts`, `backend/scripts/smokeGenie.ts`, `backend/tests/agent.test.ts`
+- Updated: `backend/package.json`, `backend/package-lock.json`, `backend/prisma/schema.prisma`, `backend/src/config/env.ts`, `backend/.env.example`, `backend/src/app.ts`, `PROGRESS.md`, `AI_USAGE_LOG.md`, `progressreadme.md`, `readme.md`
+
+### Verification
+- `npx prisma db push`: synced additive `ChatSession` + `ChatMessage` tables to Neon (`2.06s`), regenerated Prisma Client `6.19.3` (`135ms`).
+- Caught and fixed `isExplicitHighValueConfirmation(msg, false)` during sandbox unit testing (previously short-circuited on exact short-affirmative regexes, blocking explicit total confirmations like `"yes confirm the ₹2400 total"`).
+- `tsc` (`--max-old-space-size=1024`) and strict `tsc --noEmit` on `tests/agent.test.ts` + `scripts/smokeGenie.ts`: **exit 0**.
+- `npm test`: **35/35 passed, 0 failed** (`28.92s`) — Confirmation Gate (2/2), Genie Agent/G1/G2/G3 (8/8), Stage 2 Auth (8/8), Stage 3 Commerce (7/7), Stage 3 Guardrails/Geo (6/6), Stage 4 MCP (4/4).
+- Live `npm run smoke:genie` verified against real Google AI Studio:
+  - `gemini-3.5-flash-lite`: Turn 1 (`11.9s`, `18,879` tokens, `$0.001937` est.) ran `search_restaurants → add_to_cart (dish_0077, peanut-free Spicy Capsicum Fried Rice) → preview_order (₹189, 19 min)` and asked for `"yes"`; Turn 2 `"make it two"` (`7.0s`, `22,274` tokens, `$0.002294` est.) self-recovered from a `cuisine: "Spicy"` miss, ran `add_to_cart (mode="set", quantity=2) → preview_order (₹378, 19 min)`, and asked for `"yes"`.
+  - `gemini-3.8-flash`: confirmed live 3-step tool loop (`view_cart → track_order → clarifying reply`), proving verbatim `thoughtSignature` replay (recommended `gemini-3.5-flash-lite` for lower free-tier latency during demos).
+- Secret scan on all Stage 5 files: **0 matches**. No `data/` files modified; exact 8 MCP tool names unchanged.
+
 ### Next
-- **Stage 5:** M4 Genie Agent + G1 Streaming & Tool Trace + G2 Preference Memory.
+- **Stage 6:** Frontend (React + Vite + Tailwind web app in `frontend/`).

@@ -10,9 +10,11 @@
     "seed": "tsx prisma/seed.ts",
     "seed:demo": "tsx prisma/seedDemoUsers.ts",
     "prisma:push": "prisma generate && prisma db push",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "smoke:genie": "tsx scripts/smokeGenie.ts"
   },
   "dependencies": {
+    "@google/genai": "^2.32.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@prisma/client": "6",
     "bcryptjs": "^3.0.3",

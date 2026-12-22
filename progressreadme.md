@@ -7,8 +7,8 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 | Stage | Scope | Status | Git Checkpoint |
 | --- | --- | --- | --- |
 | 1 | Repo hygiene, backend init (Prisma v6), synthetic dataset, schema & seed | Completed | `ec4aeb4` |
-| 2 | M1 Auth, User Profile, `POST /api/eval/token`, demo seed & integration tests | Completed | Ready to commit |
-| 3 | M2 Commerce API + M5 Code-Level Guardrails | Pending | — |
+| 2 | M1 Auth, User Profile, `POST /api/eval/token`, demo seed & integration tests | Completed | `82f5a37` |
+| 3 | M2 Commerce API + M5 Code-Level Guardrails | Completed | Ready to commit |
 | 4 | Streamable HTTP MCP Server | Pending | — |
 | 5 | Genie Web Agent | Pending | — |
 | 6 | Frontend (React + Vite + Tailwind) | Pending | — |
@@ -54,7 +54,7 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 
 ## Stage 2 — M1 Auth, User Profile, `POST /api/eval/token` & Integration Tests
 
-**Status:** Completed (ready to commit) — `2026-12-21`
+**Status:** Completed (`82f5a37`) — `2026-12-21`
 
 ### Summary
 - Installed runtime `bcryptjs` (`3.0.3`, ships own types — no `@types/bcryptjs`) and `jsonwebtoken` (`9.0.3`), plus dev `@types/jsonwebtoken`. Prisma stayed pinned at `6.19.3`.
@@ -84,5 +84,35 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 - Manual live smoke tests verified `/health` (`200 ok`), two `POST /api/eval/token` calls returning distinct isolated eval user IDs with normalized lowercase allergens and no `passwordHash`, `GET /api/profile` returning that user with Bearer token, and `GET /api/profile` returning `401` without a token.
 - Confirmed `backend/.env` remains untracked and no hardcoded secrets were introduced.
 
+## Stage 3 — M2 Commerce API + M5 Code-Level Guardrails
+
+**Status:** Completed (ready to commit) — `2026-12-22`
+
+### Summary
+- Extended `backend/src/config/env.ts` (and commented defaults in `backend/.env.example`) with optional `ORDER_STEP_INTERVAL_MS` (`15000`) and `CONFIRMATION_TTL_MINUTES` (`5`).
+- Added `optionalAuth` middleware (`backend/src/middleware/auth.ts`): rejects malformed/invalid Bearer tokens with `401` when present, otherwise continues unauthenticated.
+- Added geo & ETA utility (`backend/src/utils/geo.ts`) with exact `CITY_CENTERS` coordinates matching `generateDataset.ts`, `haversineDistanceKm`, `estimateTravelMinutes`, `calculateEtaMinutes`, and `resolveReferenceCoords`.
+- Implemented reusable **M5 code-level guardrails** (`backend/src/guardrails/`):
+  - `dietAllergen.ts`: strict diet compatibility (`jain` requires `diet === "jain" && jainFriendly === true`; `veg` allows `veg`/`jain`; `eggetarian` allows `veg`/`jain`/`eggetarian`; `nonveg` allows all), diet-contradicting allergen guards (`eggs`/`shellfish`), synonym canonicalization (`peanut`/`peanuts`/`groundnuts`, `milk`/`lactose`/`dairy`, `wheat`/`gluten`, `prawn`/`prawns`/`shrimp`/`shellfish`, `nut`/`nuts`/`tree nut`/`tree_nuts`, `soya`/`soy`, `sesame`), `evaluateDishSafety`, and `assertDishSafeForUser` (`422 DIET_VIOLATION` / `ALLERGEN_VIOLATION`).
+  - `budget.ts`: `HIGH_VALUE_ORDER_THRESHOLD = 2000`, `evaluateOrderBudget`, and `assertHighValueConfirmed` (`409 HIGH_VALUE_CONFIRMATION_REQUIRED` quoting exact `₹` total).
+  - `sanitizer.ts`: layered read-time prompt-injection scrubber (invisible/zero-width & control chars, `[INST]` / `<system>` / `<<SYS>>` block stripping, role markers, general sentence-level directive detectors) keeping raw Postgres descriptions untouched.
+- Implemented reusable commerce services (`backend/src/services/`) ready for direct reuse by Stage 4's MCP server:
+  - `restaurantService.ts`: `searchRestaurants` (city, cuisine, diet/veg, maxPrice, minRating, spiceLevel, maxEtaMins, isOpen, lat/lng, query over sanitized text, matchingDishes up to 5, open-first sort) and `getRestaurantMenu` (safety annotations per user, `onlySafe` filter, sanitized copy).
+  - `cartService.ts`: `getCart` (`deliveryFee: 0` so `totalAmount === sum(unitPrice * quantity)`), `addToCart` (blocks unavailable `409`, closed restaurant `409`, diet/allergen violations `422`, different restaurant without `replaceCart: true` `409`, qty `1..20`), `updateCartItemQuantity` (`0` deletes & clears `restaurantId`), `removeCartItem`, and `clearCart`.
+  - `orderService.ts`: `previewOrder` (re-validates open restaurant, availability, diet/allergens after profile updates; saves canonical `OrderConfirmation` snapshot + TTL), `placeOrder` (validates UUID/owner/unused/unexpired, checks high-value `> ₹2,000` confirmation **before** consuming `confirmationId`, verifies snapshot matches cart, re-validates safety, atomically consumes confirmation and clears cart in transaction), `listOrders`, `getOrderById` (lazy restart-safe progression via `syncOrderStatusByElapsedTime`), `advanceOrderStep` (deterministic single-step forward), and `cancelOrder` (atomic cancel only in `PLACED` / `ACCEPTED`).
+- Mounted 13 REST endpoints in `backend/src/routes/commerceRoutes.ts` (`GET /api/restaurants`, `GET /api/restaurants/:id/menu`, `GET/POST/DELETE /api/cart*`, `POST /api/orders/preview`, `POST/GET /api/orders*`, `POST /api/orders/:id/advance`, `POST /api/orders/:id/cancel`) with strict Zod schemas.
+- Added pure unit tests (`backend/tests/guardrails.test.ts` — 6 tests) and Neon integration tests (`backend/tests/commerce.test.ts` — 7 tests).
+
+### Key Files
+- Created: `backend/src/utils/geo.ts`, `backend/src/guardrails/dietAllergen.ts`, `backend/src/guardrails/budget.ts`, `backend/src/guardrails/sanitizer.ts`, `backend/src/services/restaurantService.ts`, `backend/src/services/cartService.ts`, `backend/src/services/orderService.ts`, `backend/src/routes/commerceRoutes.ts`, `backend/tests/guardrails.test.ts`, `backend/tests/commerce.test.ts`
+- Updated: `backend/src/config/env.ts`, `backend/.env.example`, `backend/src/middleware/auth.ts`, `backend/src/app.ts`, `PROGRESS.md`, `AI_USAGE_LOG.md`, `progressreadme.md`, `readme.md`
+
+### Verification
+- Dataset audit on `data/dishes.json`: **0** diet-contradicting allergens (`veg`/`jain` with `eggs`/`shellfish`, `eggetarian` with `shellfish`, or `jain` with `jainFriendly: false`).
+- `npm run build` and strict `tsc --noEmit` on `tests/guardrails.test.ts`, `tests/commerce.test.ts`, and `src/types/express.d.ts`: **exit 0**.
+- `npm test`: **21/21 passed, 0 failed** (`20.45s`) — Stage 2 `auth.test.ts` (8/8), Stage 3 `commerce.test.ts` (7/7), Stage 3 `guardrails.test.ts` (6/6, stripping all 10 injected restaurant descriptions with 0 leaks and 0 false positives across the 110 clean restaurants).
+- Manual live PowerShell smoke checks passed: `10` Bengaluru matches, `rest_002` & `rest_003` `injectionFiltered: true` with clean copy, peanut trap blocked (`422`), `₹378` order `PLACED → ACCEPTED → CANCELLED`, and `₹2,400` high-value platter blocked (`409`) without confirm then placed (`PLACED`) with `confirmHighValue=true`.
+- Secret scan on all Stage 3 files: **0 matches**. No `data/` files modified; Prisma stayed pinned at `6.19.3`.
+
 ### Next
-- **Stage 3:** M2 Commerce API (`/api/restaurants`, `/api/cart`, `/api/orders`) + M5 Code-Level Guardrails (prompt-injection sanitization, allergen/diet enforcement, closed-restaurant rejection, high-value confirmation).
+- **Stage 4:** M3 Streamable HTTP MCP Server at `/mcp` reusing `authenticateBearerHeader` and the Stage 3 services.

@@ -3,6 +3,7 @@ import cors from "cors";
 import express, { type ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
 import { authRoutes } from "./routes/authRoutes";
+import { commerceRoutes } from "./routes/commerceRoutes";
 import { evalRoutes } from "./routes/evalRoutes";
 import { HttpError } from "./utils/auth";
 
@@ -19,6 +20,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.use(authRoutes);
+app.use(commerceRoutes);
 app.use(evalRoutes);
 
 app.use((_req, res) => {

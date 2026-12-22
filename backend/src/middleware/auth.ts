@@ -63,3 +63,15 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     next(error);
   }
 }
+
+/**
+ * Validates Authorization if provided (rejecting invalid/malformed tokens with 401),
+ * otherwise proceeds unauthenticated with req.user undefined.
+ */
+export async function optionalAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (req.headers.authorization === undefined) {
+    next();
+    return;
+  }
+  await requireAuth(req, res, next);
+}

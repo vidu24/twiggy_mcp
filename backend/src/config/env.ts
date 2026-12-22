@@ -13,6 +13,18 @@ const envSchema = z.object({
     return value;
   }, z.coerce.number().int().positive()),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  ORDER_STEP_INTERVAL_MS: z.preprocess((value) => {
+    if (value === undefined || value === "") {
+      return "15000";
+    }
+    return value;
+  }, z.coerce.number().int().positive()),
+  CONFIRMATION_TTL_MINUTES: z.preprocess((value) => {
+    if (value === undefined || value === "") {
+      return "5";
+    }
+    return value;
+  }, z.coerce.number().int().positive()),
 });
 
 const parsed = envSchema.safeParse(process.env);

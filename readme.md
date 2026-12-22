@@ -6,11 +6,12 @@ The app code lives inside `twiggy_mcp/twiggy_mcp` (the git repo root). Official 
 
 > See [progressreadme.md](progressreadme.md) for the full stage-by-stage summary, [PROGRESS.md](PROGRESS.md) for the quick handoff, and [AI_USAGE_LOG.md](AI_USAGE_LOG.md) for AI usage tracking.
 
-## Current Status (through Stage 2)
+## Current Status (through Stage 3)
 
 - **Stage 1 (Done — `ec4aeb4`):** Repo hygiene (`.gitignore`, `backend/.env.example`), Express + TypeScript + **Prisma v6 (`6.19.3`)** scaffold, PostgreSQL schema pushed to Neon, deterministic synthetic dataset (`120` restaurants, `24` closed, `10` prompt-injected, `3,000` dishes, `40` intents), and idempotent seed script.
-- **Stage 2 (Done — ready to commit):** Auth (`bcryptjs` v3 + `HS256` JWT), reusable Bearer auth middleware (`authenticateBearerHeader`), user profile endpoints, unauthenticated `POST /api/eval/token` contract, demo user seed, and 8/8 passing integration tests.
-- **Not yet built:** Commerce API & guardrails (Stage 3), Streamable HTTP MCP server (Stage 4), Genie agent (Stage 5), React frontend (Stage 6).
+- **Stage 2 (Done — `82f5a37`):** Auth (`bcryptjs` v3 + `HS256` JWT), reusable Bearer auth middleware (`authenticateBearerHeader`), user profile endpoints, unauthenticated `POST /api/eval/token` contract, demo user seed, and 8/8 passing integration tests.
+- **Stage 3 (Done — ready to commit):** M2 Commerce API (`/api/restaurants`, `/api/cart`, `/api/orders`), M5 code-level guardrails (diet/allergen compliance + synonym matching, `> ₹2,000` confirmation, layered read-time prompt-injection sanitizer), geo/ETA helper, restart-safe order lifecycle & atomic confirmation consumption, and 21/21 passing tests.
+- **Not yet built:** Streamable HTTP MCP server at `/mcp` (Stage 4), Genie agent (Stage 5), React frontend (Stage 6).
 
 ## Layout
 
@@ -27,13 +28,16 @@ backend/                  Express + TypeScript + Prisma 6 API
     app.ts                Express app, middleware, /health, error handler
     index.ts              Env validation & server startup
     config/               env.ts (Zod), db.ts (Prisma singleton)
-    middleware/auth.ts    Reusable authenticateBearerHeader & requireAuth
-    routes/               authRoutes.ts, evalRoutes.ts
-    services/             authService.ts
+    guardrails/           dietAllergen.ts, budget.ts, sanitizer.ts
+    middleware/auth.ts    authenticateBearerHeader, requireAuth & optionalAuth
+    routes/               authRoutes.ts, commerceRoutes.ts, evalRoutes.ts
+    services/             authService.ts, restaurantService.ts, cartService.ts, orderService.ts
     types/express.d.ts    Request.user augmentation (SafeUser)
-    utils/auth.ts         SAFE_USER_SELECT, bcrypt/JWT/allergen helpers
+    utils/                auth.ts, geo.ts
   tests/
-    auth.test.ts          Stage 2 integration tests (node:test)
+    auth.test.ts          Stage 2 integration tests (8 tests)
+    commerce.test.ts      Stage 3 integration tests (7 tests)
+    guardrails.test.ts    Stage 3 guardrail & geo unit tests (6 tests)
 data/                     restaurants, dishes, intents (JSON + CSV)
 frontend/                 Placeholder until Stage 6
 progressreadme.md         Full cumulative summary per stage
@@ -66,7 +70,7 @@ Seeded by `npm run seed:demo`:
 | `veg.demo@twiggy.local` | `TwiggyDemo123!` | `veg` | `["peanuts"]` | Bengaluru | 400 |
 | `nonveg.demo@twiggy.local` | `TwiggyDemo123!` | `nonveg` | `[]` | Mumbai | 800 |
 
-## API Endpoints (Stage 2)
+## API Endpoints (Stages 2–3)
 
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
@@ -76,6 +80,21 @@ Seeded by `npm run seed:demo`:
 | `GET` | `/api/profile` | Bearer | Returns `200 { user }` (fetched fresh from DB) |
 | `PATCH` | `/api/profile` | Bearer | Strict Zod schema (`name`, `city`, `address`, `diet`, normalized `allergens`, `budget`); rejects `email`/`isEvalUser` (`400`) |
 | `POST` | `/api/eval/token` | No | Evaluator contract: `{ diet, allergens?, city, budget? }` -> `200 { token, user }` (fresh isolated `isEvalUser: true` user per call) |
+| `GET` | `/api/restaurants` | Optional | Filtered search (`query`, `city`, `cuisine`, `diet`, `veg`, `maxPrice`, `minRating`, `spiceLevel`, `maxEtaMins`, `isOpen`, `lat`, `lng`, `limit`); always sanitizes descriptions |
+| `GET` | `/api/restaurants/:id/menu` | Optional | Sanitized menu with optional filters (`diet`, `maxPrice`, `spiceLevel`, `category`, `onlySafe`) & per-user safety annotations |
+| `GET` | `/api/cart` | Bearer | Current cart (`deliveryFee: 0`, `totalAmount === sum(unitPrice * quantity)`), safety & budget status |
+| `POST` | `/api/cart/items` | Bearer | Adds dish (`quantity` `1..20`, `replaceCart`); blocks unavailable/closed/cross-restaurant (`409`) and diet/allergen violations (`422`) |
+| `PATCH` | `/api/cart/items/:dishId` | Bearer | Updates quantity (`0` removes item & clears restaurant when empty; `1..20` re-verifies safety) |
+| `DELETE` | `/api/cart/items/:dishId` | Bearer | Removes item from cart |
+| `DELETE` | `/api/cart` | Bearer | Empties cart |
+| `POST` | `/api/orders/preview` | Bearer | Re-checks open/available/diet/allergens, computes ETA & `> ₹2,000` flag, saves `OrderConfirmation` snapshot |
+| `POST` | `/api/orders` | Bearer | Places order (`201`) using `{ confirmationId, confirmHighValue? }`; checks `> ₹2,000` before consuming confirmation |
+| `GET` | `/api/orders` | Bearer | Lists user's orders (lazy elapsed-time progression) |
+| `GET` | `/api/orders/:id` | Bearer | Owner-scoped order status (lazy elapsed-time progression) |
+| `POST` | `/api/orders/:id/advance` | Bearer | Deterministic single-step forward along `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` |
+| `POST` | `/api/orders/:id/cancel` | Bearer | Owner-scoped atomic cancel (allowed in `PLACED` / `ACCEPTED` only) |
+
+Optional env vars (defaults in `src/config/env.ts`): `ORDER_STEP_INTERVAL_MS=15000`, `CONFIRMATION_TTL_MINUTES=5`.
 
 ## Scripts & Verification
 
@@ -97,4 +116,4 @@ curl.exe -s -X POST http://localhost:4000/api/eval/token -H "Content-Type: appli
 
 ## Next
 
-**Stage 3:** M2 Commerce API (`/api/restaurants`, `/api/cart`, `/api/orders`) + M5 Code-Level Guardrails.
+**Stage 4:** M3 Streamable HTTP MCP Server at `/mcp` reusing `authenticateBearerHeader` and the Stage 3 commerce services.

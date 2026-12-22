@@ -6,14 +6,15 @@ The app code lives inside `twiggy_mcp/twiggy_mcp` (the git repo root). Official 
 
 > See [progressreadme.md](progressreadme.md) for the full stage-by-stage summary, [PROGRESS.md](PROGRESS.md) for the quick handoff, and [AI_USAGE_LOG.md](AI_USAGE_LOG.md) for AI usage tracking.
 
-## Current Status (through Stage 5)
+## Current Status (through Stage 6)
 
 - **Stage 1 (Done — `ec4aeb4`):** Repo hygiene (`.gitignore`, `backend/.env.example`), Express + TypeScript + **Prisma v6 (`6.19.3`)** scaffold, PostgreSQL schema pushed to Neon, deterministic synthetic dataset (`120` restaurants, `24` closed, `10` prompt-injected, `3,000` dishes, `40` intents), and idempotent seed script.
 - **Stage 2 (Done — `82f5a37`):** Auth (`bcryptjs` v3 + `HS256` JWT), reusable Bearer auth middleware (`authenticateBearerHeader`), user profile endpoints, unauthenticated `POST /api/eval/token` contract, demo user seed, and 8/8 passing integration tests.
 - **Stage 3 (Done — `236a403`):** M2 Commerce API (`/api/restaurants`, `/api/cart`, `/api/orders`), M5 code-level guardrails (diet/allergen compliance + synonym matching, `> ₹2,000` confirmation, layered read-time prompt-injection sanitizer), geo/ETA helper, restart-safe order lifecycle & atomic confirmation consumption.
 - **Stage 4 (Done — `16759da`):** M3 stateless Streamable HTTP MCP server at `/mcp` (`@modelcontextprotocol/sdk` `1.32.3`), exposing the **exact 8 typed tools**, reusing `authenticateBearerHeader` and Stage 3 services, atomic `mutateCartItem` swap helper (verified live in MCP Inspector v2.13.0).
-- **Stage 5 (Done — ready to commit):** M4 Genie agent (`@google/genai` `2.32.0` + optional OpenAI-compatible fallback) dogfooding `/mcp`, G1 SSE streaming & persisted tool trace (`ChatSession`/`ChatMessage` synced on Neon), code-level confirmation gate, G2 preference memory (`/api/profile/memory`), G3 live order SSE (`/api/orders/:id/stream`), and **35/35 passing tests**.
-- **Not yet built:** React + Vite + Tailwind web app (Stage 6), deployment & final hardening (Stage 7).
+- **Stage 5 (Done — `04c58e3`):** M4 Genie agent (`@google/genai` `2.32.0` + optional OpenAI-compatible fallback) dogfooding `/mcp`, G1 SSE streaming & persisted tool trace (`ChatSession`/`ChatMessage` synced on Neon), code-level confirmation gate, G2 preference memory (`/api/profile/memory`), G3 live order SSE (`/api/orders/:id/stream`), and **35/35 passing tests** + live `smoke:genie`.
+- **Stage 6 (Done — ready to commit):** React 19 + Vite 6 + TypeScript + Tailwind CSS v4 web app in `frontend/` (fetch-based SSE streaming, G1 collapsible tool traces, G2 memory card, G3 inline live order cards, safe `SafeText` rendering, demo login buttons, cart/orders/browse workspace, Vercel SPA config).
+- **Not yet built:** M6 evals, architecture docs & deployment verification (Stage 7).
 
 ## Layout
 
@@ -47,7 +48,12 @@ backend/                  Express + TypeScript + Prisma 6 API
     guardrails.test.ts    Stage 3 guardrail & geo unit tests (6 tests)
     mcp.test.ts           Stage 4 MCP SDK + raw HTTP tests (4 tests)
 data/                     restaurants, dishes, intents (JSON + CSV)
-frontend/                 Placeholder until Stage 6
+frontend/                 React 19 + Vite 6 + TypeScript + Tailwind v4 app
+  src/components/         auth, browse, cart, chat, layout
+  src/hooks/              useAuth, useCart, useChatStream, useOrders
+  src/services/           api.ts, sse.ts (fetch-based SSE parser)
+  src/types/index.ts      API & SSE response types
+  vercel.json             SPA rewrite for Vercel deployment
 progressreadme.md         Full cumulative summary per stage
 PROGRESS.md               Short stage handoff
 AI_USAGE_LOG.md           Per-stage AI usage log
@@ -188,6 +194,31 @@ cd backend
 npm run smoke:genie
 ```
 
+## Frontend Web App (Stage 6)
+
+See [frontend/README.md](frontend/README.md) for Vercel deployment details.
+
+### Run Backend + Frontend Together Locally
+
+**Terminal 1 — Backend (`http://localhost:4000`):**
+```powershell
+cd "c:\Users\lenovo\OneDrive\Documents\sem folders\twiggy_mcp\twiggy_mcp\backend"
+npm run dev
+```
+
+**Terminal 2 — Frontend (`http://localhost:5173`):**
+```powershell
+cd "c:\Users\lenovo\OneDrive\Documents\sem folders\twiggy_mcp\twiggy_mcp\frontend"
+Copy-Item .env.example .env   # sets VITE_API_BASE_URL=http://localhost:4000
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`, click one of the **Try Demo Accounts** buttons (`veg.demo@twiggy.local` or `nonveg.demo@twiggy.local`), and try:
+1. Searching/ordering via Genie (watch live **MCP Tool Trace** cards expand and the **Cart** update via `cart_updated` SSE).
+2. Confirming with **Yes, place order** (or replying `"yes"`) and watching **G3 live order status** stream both into the **Orders** tracker and inline in chat.
+3. Inspecting `rest_002` in **Browse** to see the sanitized description + `Prompt injection sanitized` shield badge and blocked peanut-trap dishes.
+
 ## Next
 
-**Stage 6:** Frontend (React + Vite + Tailwind web app in `frontend/`).
+**Stage 7:** M6 Evals, docs/architecture write-up, Render + Vercel deployment, and final verification.

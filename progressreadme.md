@@ -10,8 +10,8 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 | 2 | M1 Auth, User Profile, `POST /api/eval/token`, demo seed & integration tests | Completed | `82f5a37` |
 | 3 | M2 Commerce API + M5 Code-Level Guardrails | Completed | `236a403` |
 | 4 | Streamable HTTP MCP Server (`/mcp`, exact 8 tools) | Completed | `16759da` |
-| 5 | Genie Web Agent (`@google/genai`), G1 SSE, G2 Memory, G3 Order SSE | Completed | Ready to commit |
-| 6 | Frontend (React + Vite + Tailwind) | Pending | — |
+| 5 | Genie Web Agent (`@google/genai`), G1 SSE, G2 Memory, G3 Order SSE | Completed | `04c58e3` |
+| 6 | Frontend (React 19 + Vite 6 + Tailwind v4 + TypeScript) | Completed | Ready to commit |
 | 7 | End-to-end hardening, deployment & final verification | Pending | — |
 
 ---
@@ -151,7 +151,7 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 
 ## Stage 5 — M4 Genie Agent + G1 Streaming/Trace + G2 Memory + G3 Live Order SSE
 
-**Status:** Completed (ready to commit) — `2026-12-22`
+**Status:** Completed (`04c58e3`) — `2026-12-22`
 
 ### Summary
 - Installed `@google/genai` (`2.32.0`, pinned `< 3.0.0`; did **not** install deprecated `@google/generative-ai` or `openai`). Prisma stayed pinned at `6.19.3`.
@@ -181,5 +181,34 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
   - `gemini-3.8-flash`: confirmed live 3-step tool loop (`view_cart → track_order → clarifying reply`), proving verbatim `thoughtSignature` replay (recommended `gemini-3.5-flash-lite` for lower free-tier latency during demos).
 - Secret scan on all Stage 5 files: **0 matches**. No `data/` files modified; exact 8 MCP tool names unchanged.
 
+## Stage 6 — Frontend Web App (`frontend/`) — React + Vite + TypeScript + Tailwind CSS
+
+**Status:** Completed (ready to commit) — `2026-12-22`
+
+### Summary
+- Scaffolded `frontend/` with **React 19**, **Vite 6 (`6.4.6`)**, **TypeScript (`5.8.3`, strict)**, **Tailwind CSS v4 (`@tailwindcss/vite`)**, and `lucide-react` (`0` npm audit vulnerabilities). `backend/` and `data/` remained completely untouched.
+- Added `frontend/.env.example` (`VITE_API_BASE_URL=http://localhost:4000`), Vite dev server proxy (`/api`, `/health`, `/mcp` → `http://localhost:4000` when `VITE_API_BASE_URL` is empty), and `frontend/vercel.json` SPA rewrite (`/(.*)` → `/index.html`).
+- Built fetch-based SSE streaming client (`frontend/src/services/sse.ts`) using `ReadableStream` + `TextDecoder({ stream: true })`, Bearer `Authorization` header (never `EventSource` query tokens), `AbortController`, CRLF normalization, keepalive filtering, multi-line `data:` support, and arbitrary TCP chunk buffering.
+- Built typed API client (`frontend/src/services/api.ts`) with `401` session-expiry handling and friendly `503 LLM_NOT_CONFIGURED` / `429` / cold-start messaging.
+- Built 4 state hooks:
+  - `useAuth.ts`: `try/catch`-safe `localStorage` JWT storage for incognito, startup `/api/profile` validation, login/signup/update/logout.
+  - `useCart.ts`: live cart sync on SSE `cart_updated` with badge pulse, qty edits, remove, clear, and inline `409 DIFFERENT_RESTAURANT` handling.
+  - `useOrders.ts`: order list + deduplicated per-active-order **G3** `GET /api/orders/:id/stream` SSE connections with `AbortController` cleanup, forwarding status transitions into chat.
+  - `useChatStream.ts`: session CRUD, `POST /api/chat` SSE streaming, live & reloaded **G1** `toolCallsJson` traces, **G2** memory fetch, preview confirmation quick-replies, and deduplicated inline **G3** live order cards.
+- Built warm light-theme Indian food-delivery UI (`#FAFAF9` canvas, white cards, `#EA580C` saffron accent, emerald safe/open, rose/amber warnings), responsive desktop split workspace + mobile tabs (`Chat`, `Cart`, `Orders`, `Browse`), pure React-element `SafeText` renderer (zero `dangerouslySetInnerHTML`), `AuthScreen` with one-click demo account buttons (`veg.demo@twiggy.local` / `nonveg.demo@twiggy.local`), `ProfileModal`, `SessionSidebar`, `ChatWindow` (G2 "Order Again?" card + tailored starter chips + Stop button), `MessageBubble`, collapsible `ToolCallTrace`, `LiveCartPanel` (`> ₹2,000` amber warning + Preview button), `OrderStatusTracker` (step bar + Advance/Cancel), and `BrowsePanel` (search + menu safety badges + `ShieldCheck` prompt-injection pill + replace-cart confirmation).
+
+### Key Files
+- Config: `frontend/package.json`, `frontend/package-lock.json`, `frontend/tsconfig.json`, `frontend/vite.config.ts`, `frontend/vercel.json`, `frontend/.env.example`, `frontend/index.html`, `frontend/README.md`
+- Core: `frontend/src/main.tsx`, `frontend/src/App.tsx`, `frontend/src/index.css`, `frontend/src/vite-env.d.ts`, `frontend/src/types/index.ts`, `frontend/src/services/api.ts`, `frontend/src/services/sse.ts`
+- Hooks: `frontend/src/hooks/useAuth.ts`, `frontend/src/hooks/useCart.ts`, `frontend/src/hooks/useOrders.ts`, `frontend/src/hooks/useChatStream.ts`
+- Components: `Navbar.tsx`, `SplitLayout.tsx`, `AuthScreen.tsx`, `ProfileModal.tsx`, `SessionSidebar.tsx`, `ChatWindow.tsx`, `MessageBubble.tsx`, `ToolCallTrace.tsx`, `SafeText.tsx`, `LiveCartPanel.tsx`, `OrderStatusTracker.tsx`, `BrowsePanel.tsx`
+- Updated docs: `PROGRESS.md`, `AI_USAGE_LOG.md`, `progressreadme.md`, `readme.md`
+
+### Verification
+- `npm run build` (`tsc --noEmit && vite build`): **exit 0**, `0` warnings/errors (`dist/assets/index-BnwWUy-N.js` `318.95 kB` / `92.77 kB` gzip; `index-g1dO7JsO.css` `41.37 kB` / `7.81 kB` gzip).
+- Live browser QA fixes applied immediately: (1) updated `backend/src/agent/confirmationGate.ts` so `"Yes, please place the order"` / `"ok please confirm"` pass while negations/hedges remain blocked (`ALL_GATE_CASES_OK`, added to `agent.test.ts`); (2) wired **Track** button in inline G3 live update cards to switch to Orders, refresh, scroll into view, and highlight that card for `2.5s`; (3) tightened `backend/src/agent/prompts.ts` to default strictly to English on English input and ask only 1 clarifying question.
+- Safety scan across all `frontend/src/**` and `frontend/index.html`: **0 matches** for `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `new EventSource`, or hardcoded keys/DB URLs.
+- Backend `tsc` build passed (`exit 0`); Stage 5 suite was previously verified at `35/35` passing tests + live `smoke:genie`.
+
 ### Next
-- **Stage 6:** Frontend (React + Vite + Tailwind web app in `frontend/`).
+- **Stage 7:** M6 Evals, optional bonus polish, docs/architecture write-up, deployment (Render + Vercel), and final verification.

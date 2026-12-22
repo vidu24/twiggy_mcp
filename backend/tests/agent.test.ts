@@ -153,6 +153,10 @@ describe("Stage 5 Confirmation Gate Unit Tests", () => {
       "place the order",
       "haan kar do",
       "ok place it",
+      "Yes, please place the order",
+      "yes please go ahead",
+      "ok please confirm",
+      "please place the order",
     ]) {
       assert.equal(isExplicitYesConfirmation(yes), true, `Expected affirmative for "${yes}"`);
     }

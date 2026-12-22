@@ -29,8 +29,8 @@ const NEGATION_OR_HEDGE_PATTERNS: readonly RegExp[] = [
 
 const AFFIRMATIVE_PATTERNS: readonly RegExp[] = [
   /^(?:yes|y|yep|yup|yeah|sure|ok|okay|fine|alright|confirm|confirmed|proceed|approved|haan|ha|han|ji\s+haan|haan\s+ji)$/,
-  /^(?:yes|yep|yeah|sure|ok|okay|haan|ha|please)[\s,!.]*(?:please|confirm|confirmed|place\s+(?:it|the\s+order|my\s+order|order)|go\s+ahead|order\s+it|proceed|do\s+it|book\s+it|kar\s+do|kardo|theek\s+hai)?[\s!.]*$/,
-  /^(?:place\s+(?:it|the\s+order|my\s+order|order)|go\s+ahead(?:\s+and\s+(?:place|order)\s+it)?|order\s+it|book\s+it|do\s+it|proceed|kar\s+do|kardo|confirm\s+(?:the\s+order|my\s+order|order|it))[\s!.]*$/,
+  /^(?:yes|yep|yup|yeah|sure|ok|okay|haan|ha)[\s,!.]*(?:please[\s,!]+)?(?:confirm|confirmed|place\s+(?:it|the\s+order|my\s+order|order)|go\s+ahead|order\s+it|proceed|do\s+it|book\s+it|kar\s+do|kardo|theek\s+hai|please)?[\s!.]*$/,
+  /^(?:please[\s,!]+)?(?:place\s+(?:it|the\s+order|my\s+order|order)|go\s+ahead(?:\s+and\s+(?:place|order)\s+it)?|order\s+it|book\s+it|do\s+it|proceed|kar\s+do|kardo|confirm\s+(?:the\s+order|my\s+order|order|it))[\s!.]*$/,
 ];
 
 const EXPLICIT_HIGH_VALUE_PATTERNS: readonly RegExp[] = [

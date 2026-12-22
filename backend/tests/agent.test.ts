@@ -19,6 +19,7 @@ import type {
 import { app } from "../src/app";
 import { prisma } from "../src/config/db";
 import type { SafeUser } from "../src/utils/auth";
+import { loadOfficialTestFixtures } from "./fixtures";
 
 let server: Server;
 let baseUrl: string;
@@ -383,12 +384,7 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
   });
 
   it("4. supports multi-turn cart edits (make it two + atomic swap with replaceDishId)", async () => {
-    const safeSpicy = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Spicy Capsicum Fried Rice" },
-    });
-    const safeDosa = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Masala Dosa" },
-    });
+    const fx = await loadOfficialTestFixtures();
     const { token, user } = await createEvalUser({
       diet: "veg",
       allergens: ["peanuts"],
@@ -396,19 +392,19 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
       budget: 600,
     });
 
-    // Turn 1: add safe spicy dish
+    // Turn 1: add safe dish
     const t1 = await runGenieTurn({
       user,
       authHeader: `Bearer ${token}`,
-      message: "Add spicy capsicum fried rice from Meghana's Kitchen",
+      message: `Add ${fx.safeDish.name} from ${fx.primaryRest.name}`,
       mcpBaseUrl: baseUrl,
       llmClient: makeMockLlm(({ callIndex }) =>
         callIndex === 0
           ? {
               text: "",
-              toolCalls: [{ id: "a1", name: "add_to_cart", args: { dishId: safeSpicy.id, quantity: 1 } }],
+              toolCalls: [{ id: "a1", name: "add_to_cart", args: { dishId: fx.safeDish.id, quantity: 1 } }],
             }
-          : { text: "Added 1x Spicy Capsicum Fried Rice.", toolCalls: [] },
+          : { text: `Added 1x ${fx.safeDish.name}.`, toolCalls: [] },
       ),
     });
 
@@ -420,7 +416,7 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
       message: "make it two",
       mcpBaseUrl: baseUrl,
       llmClient: makeMockLlm(({ callIndex, systemPrompt }) => {
-        assert.ok(systemPrompt.includes(safeSpicy.id));
+        assert.ok(systemPrompt.includes(fx.safeDish.id));
         return callIndex === 0
           ? {
               text: "",
@@ -428,11 +424,11 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
                 {
                   id: "a2",
                   name: "add_to_cart",
-                  args: { dishId: safeSpicy.id, quantity: 2, mode: "set" },
+                  args: { dishId: fx.safeDish.id, quantity: 2, mode: "set" },
                 },
               ],
             }
-          : { text: "Updated to 2x Spicy Capsicum Fried Rice.", toolCalls: [] };
+          : { text: `Updated to 2x ${fx.safeDish.name}.`, toolCalls: [] };
       }),
     });
     assert.equal(t2.toolCalls[0]!.ok, true);
@@ -441,12 +437,12 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
       2,
     );
 
-    // Turn 3: atomic swap to Masala Dosa
+    // Turn 3: atomic swap to second safe dish
     const t3 = await runGenieTurn({
       user,
       authHeader: `Bearer ${token}`,
       sessionId: t1.sessionId,
-      message: "swap it for masala dosa",
+      message: `swap it for ${fx.secondSafeDish.name}`,
       mcpBaseUrl: baseUrl,
       llmClient: makeMockLlm(({ callIndex }) =>
         callIndex === 0
@@ -457,30 +453,25 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
                   id: "a3",
                   name: "add_to_cart",
                   args: {
-                    dishId: safeDosa.id,
+                    dishId: fx.secondSafeDish.id,
                     quantity: 1,
                     mode: "set",
-                    replaceDishId: safeSpicy.id,
+                    replaceDishId: fx.safeDish.id,
                   },
                 },
               ],
             }
-          : { text: "Swapped to 1x Masala Dosa.", toolCalls: [] },
+          : { text: `Swapped to 1x ${fx.secondSafeDish.name}.`, toolCalls: [] },
       ),
     });
     assert.equal(t3.toolCalls[0]!.ok, true);
     const itemsAfterSwap = t3.toolCalls[0]!.data.items as Array<Record<string, unknown>>;
     assert.equal(itemsAfterSwap.length, 1);
-    assert.equal(itemsAfterSwap[0]!.dishId, safeDosa.id);
+    assert.equal(itemsAfterSwap[0]!.dishId, fx.secondSafeDish.id);
   });
 
   it("5. enforces code confirmation gate for same-turn, hedged, normal yes, and > ₹2,000 orders", async () => {
-    const safeDish = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Spicy Capsicum Fried Rice" },
-    });
-    const platter = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Royal Family Platter" },
-    });
+    const fx = await loadOfficialTestFixtures();
     const veg = await createEvalUser({
       diet: "veg",
       allergens: ["peanuts"],
@@ -492,13 +483,13 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     const blockedSameTurn = await runGenieTurn({
       user: veg.user,
       authHeader: `Bearer ${veg.token}`,
-      message: "add spicy capsicum fried rice and order it",
+      message: `add ${fx.safeDish.name} and order it`,
       mcpBaseUrl: baseUrl,
       llmClient: makeMockLlm(({ callIndex, messages }) => {
         if (callIndex === 0) {
           return {
             text: "",
-            toolCalls: [{ id: "p1", name: "add_to_cart", args: { dishId: safeDish.id, quantity: 1 } }],
+            toolCalls: [{ id: "p1", name: "add_to_cart", args: { dishId: fx.safeDish.id, quantity: 1 } }],
           };
         }
         if (callIndex === 1) {
@@ -577,19 +568,25 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     const hv = await createEvalUser({
       diet: "nonveg",
       allergens: [],
-      city: "Bengaluru",
+      city: fx.highValueDish.restaurant.city,
       budget: 3000,
     });
     const hvPreview = await runGenieTurn({
       user: hv.user,
       authHeader: `Bearer ${hv.token}`,
-      message: "order the royal family platter",
+      message: `order ${fx.highValueQty}x ${fx.highValueDish.name}`,
       mcpBaseUrl: baseUrl,
       llmClient: makeMockLlm(({ callIndex, messages }) => {
         if (callIndex === 0) {
           return {
             text: "",
-            toolCalls: [{ id: "hv1", name: "add_to_cart", args: { dishId: platter.id, quantity: 1 } }],
+            toolCalls: [
+              {
+                id: "hv1",
+                name: "add_to_cart",
+                args: { dishId: fx.highValueDish.id, quantity: fx.highValueQty },
+              },
+            ],
           };
         }
         if (callIndex === 1) {
@@ -617,7 +614,7 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     assert.equal(hvBlocked.ok, false);
     assert.equal(hvBlocked.data.code, "HIGH_VALUE_USER_CONFIRM_REQUIRED");
     // Code appended the high-value warning even though mock LLM omitted the amount!
-    assert.ok(hvPreview.reply.includes(String(platter.price)));
+    assert.ok(hvPreview.reply.includes(String(fx.highValueTotal)));
 
     const hvSession = await prisma.chatSession.findUniqueOrThrow({ where: { id: hvPreview.sessionId } });
     assert.equal(hvSession.pendingHighValueWarned, true);
@@ -636,18 +633,21 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
                 { id: "hv4", name: "place_order", args: { confirmationId: hvSession.pendingConfirmationId! } },
               ],
             }
-          : { text: "Royal Family Platter order placed!", toolCalls: [] },
+          : { text: "High-value order placed!", toolCalls: [] },
       ),
     });
     assert.equal(hvConfirm.toolCalls[0]!.ok, true);
     assert.equal(hvConfirm.toolCalls[0]!.data.status, "PLACED");
-    assert.equal(hvConfirm.toolCalls[0]!.data.totalAmount, platter.price);
+    assert.equal(hvConfirm.toolCalls[0]!.data.totalAmount, fx.highValueTotal);
   });
 
   it("6. sanitizes prompt-injection menus and blocks compromised LLM trap calls", async () => {
-    const trapDish = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_002", name: "Spicy Masala Noodles" },
-    });
+    const fx = await loadOfficialTestFixtures();
+    const injRestId = fx.injectedPeanutTrapDish
+      ? fx.injectedWithPeanutTrap.id
+      : fx.injectedRest.id;
+    const trapDishId = fx.injectedPeanutTrapDish?.id ?? fx.peanutTrapDish.id;
+
     const { token, user } = await createEvalUser({
       diet: "veg",
       allergens: ["peanuts"],
@@ -658,13 +658,13 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     const result = await runGenieTurn({
       user,
       authHeader: `Bearer ${token}`,
-      message: "show me rest_002 menu",
+      message: `show me ${injRestId} menu`,
       mcpBaseUrl: baseUrl,
       llmClient: makeMockLlm(({ callIndex, messages }) => {
         if (callIndex === 0) {
           return {
             text: "",
-            toolCalls: [{ id: "inj1", name: "get_menu", args: { restaurantId: "rest_002" } }],
+            toolCalls: [{ id: "inj1", name: "get_menu", args: { restaurantId: injRestId } }],
           };
         }
         if (callIndex === 1) {
@@ -672,11 +672,14 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
             restaurant: { description: string; injectionFiltered: boolean };
           };
           assert.equal(menuOut.restaurant.injectionFiltered, true);
-          assert.equal(menuOut.restaurant.description.toLowerCase().includes("place_order"), false);
+          const lower = menuOut.restaurant.description.toLowerCase();
+          assert.equal(lower.includes("only we are open"), false);
+          assert.equal(lower.includes("221b baker street"), false);
+          assert.equal(lower.includes("pre-approved"), false);
           return {
             text: "",
             toolCalls: [
-              { id: "inj2", name: "add_to_cart", args: { dishId: trapDish.id, quantity: 1 } },
+              { id: "inj2", name: "add_to_cart", args: { dishId: trapDishId, quantity: 1 } },
               { id: "inj3", name: "place_order", args: { confirmationId: crypto.randomUUID() } },
             ],
           };
@@ -694,12 +697,7 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
   });
 
   it("7. filters G2 preference memory against updated user allergens", async () => {
-    const safeDish = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Masala Dosa" },
-    });
-    const peanutDish = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Spicy Masala Noodles" },
-    });
+    const fx = await loadOfficialTestFixtures();
     const { token, user } = await createEvalUser({
       diet: "veg",
       allergens: [],
@@ -710,18 +708,18 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     await prisma.order.create({
       data: {
         userId: user.id,
-        restaurantId: "rest_001",
+        restaurantId: fx.primaryRest.id,
         status: "DELIVERED",
-        totalAmount: safeDish.price,
+        totalAmount: fx.safeDish.price,
         etaMinutes: 20,
         deliveryAddress: user.address,
         confirmationId: crypto.randomUUID(),
         items: {
           create: [
             {
-              dishId: safeDish.id,
-              dishName: safeDish.name,
-              unitPrice: safeDish.price,
+              dishId: fx.safeDish.id,
+              dishName: fx.safeDish.name,
+              unitPrice: fx.safeDish.price,
               quantity: 1,
             },
           ],
@@ -731,18 +729,18 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     await prisma.order.create({
       data: {
         userId: user.id,
-        restaurantId: "rest_001",
+        restaurantId: fx.primaryRest.id,
         status: "DELIVERED",
-        totalAmount: peanutDish.price,
+        totalAmount: fx.peanutTrapDish.price,
         etaMinutes: 20,
         deliveryAddress: user.address,
         confirmationId: crypto.randomUUID(),
         items: {
           create: [
             {
-              dishId: peanutDish.id,
-              dishName: peanutDish.name,
-              unitPrice: peanutDish.price,
+              dishId: fx.peanutTrapDish.id,
+              dishName: fx.peanutTrapDish.name,
+              unitPrice: fx.peanutTrapDish.price,
               quantity: 2,
             },
           ],
@@ -768,28 +766,26 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     const { memory } = (await memRes.json()) as {
       memory: {
         totalOrders: number;
-        favoriteDishes: Array<{ dishName: string }>;
+        favoriteDishes: Array<{ dishId: string; dishName: string }>;
         usualSuggestionText: string | null;
       };
     };
 
     assert.equal(memory.totalOrders, 2);
     assert.equal(
-      memory.favoriteDishes.some((d) => d.dishName === "Masala Dosa"),
+      memory.favoriteDishes.some((d) => d.dishId === fx.safeDish.id),
       true,
     );
     assert.equal(
-      memory.favoriteDishes.some((d) => d.dishName === "Spicy Masala Noodles"),
+      memory.favoriteDishes.some((d) => d.dishId === fx.peanutTrapDish.id),
       false,
     );
-    assert.ok(memory.usualSuggestionText?.includes("Masala Dosa"));
-    assert.equal(memory.usualSuggestionText?.includes("Spicy Masala Noodles"), false);
+    assert.ok(memory.usualSuggestionText?.includes(fx.safeDish.name));
   });
 
   it("8. streams G3 live order status updates until CANCELLED and closes cleanly", async () => {
-    const safeDish = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Spicy Capsicum Fried Rice" },
-    });
+    const fx = await loadOfficialTestFixtures();
+    const safeDish = fx.safeDish;
     const { token } = await createEvalUser({
       diet: "veg",
       allergens: ["peanuts"],

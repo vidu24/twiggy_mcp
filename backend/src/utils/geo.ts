@@ -3,14 +3,14 @@ export interface Coordinates {
   lng: number;
 }
 
-/** Exact city center coordinates matching backend/prisma/generateDataset.ts. */
+/** Exact city center averages computed from official data/twiggy_genie_v1/restaurants.json. */
 export const CITY_CENTERS: Record<string, Coordinates> = {
-  Bengaluru: { lat: 12.9716, lng: 77.5946 },
-  Mumbai: { lat: 19.076, lng: 72.8777 },
-  Delhi: { lat: 28.6139, lng: 77.209 },
-  Hyderabad: { lat: 17.385, lng: 78.4867 },
-  Chennai: { lat: 13.0827, lng: 80.2707 },
-  Pune: { lat: 18.5204, lng: 73.8567 },
+  Bengaluru: { lat: 12.968, lng: 77.5871 },
+  Mumbai: { lat: 19.059, lng: 72.8782 },
+  Delhi: { lat: 28.6225, lng: 77.2146 },
+  Hyderabad: { lat: 17.3892, lng: 78.4804 },
+  Chennai: { lat: 13.0689, lng: 80.2747 },
+  Pune: { lat: 18.5116, lng: 73.8745 },
 };
 
 const CITY_CENTERS_LOWER: Record<string, Coordinates> = Object.fromEntries(

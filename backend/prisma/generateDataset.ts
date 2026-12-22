@@ -1,3 +1,7 @@
+/**
+ * Stage 1 synthetic fallback generator only.
+ * The official dataset now lives in `data/twiggy_genie_v1/` — do not overwrite official files.
+ */
 import fs from "fs";
 import path from "path";
 import { descriptionHasInjection, INJECTION_SNIPPETS } from "./injectionMarkers";

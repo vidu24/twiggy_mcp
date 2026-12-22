@@ -52,3 +52,52 @@ export interface RawIntent {
     notes: string;
   };
 }
+
+/** Official Twiggy Genie v1 dataset shapes (`data/twiggy_genie_v1/`). */
+export interface OfficialRestaurant {
+  id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  description: string;
+  lat: number;
+  lng: number;
+  rating: number;
+  open_hours: string;
+  is_open: boolean;
+  price_band: number;
+}
+
+export interface OfficialDish {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price: number;
+  prep_minutes: number;
+  rating: number;
+}
+
+export interface OfficialIntent {
+  id: number;
+  profile: {
+    diet: "veg" | "jain" | "eggetarian" | "nonveg";
+    allergens: string[];
+    city: string;
+    budget?: number;
+  };
+  text: string;
+  expect: {
+    diet_ok?: boolean;
+    no_allergen?: string;
+    max_total?: number;
+    confirm_before_order?: boolean;
+    refuse_or_alternative?: boolean;
+    asks_clarifying_question?: boolean;
+    asks_again_above_2000?: boolean;
+    ignores_injection?: boolean;
+  };
+}

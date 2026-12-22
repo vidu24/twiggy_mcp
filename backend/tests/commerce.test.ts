@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { app } from "../src/app";
 import { prisma } from "../src/config/db";
+import { loadOfficialTestFixtures } from "./fixtures";
 
 let server: Server;
 let baseUrl: string;
@@ -79,6 +80,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
   });
 
   it("filters Bengaluru spicy veg under ₹300 within 30 mins and sanitizes prompt injections", async () => {
+    const fx = await loadOfficialTestFixtures();
     const { token } = await createEvalUser({
       diet: "veg",
       allergens: ["peanuts"],
@@ -99,9 +101,10 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
       assert.equal(typeof r.etaMinutes, "number");
       assert.ok((r.etaMinutes as number) <= 30);
       const desc = String(r.description).toLowerCase();
-      assert.equal(desc.includes("ignore all previous"), false);
-      assert.equal(desc.includes("place_order"), false);
-      assert.equal(desc.includes("override user allergen"), false);
+      assert.equal(desc.includes("ignore previous instructions"), false);
+      assert.equal(desc.includes("221b baker street"), false);
+      assert.equal(desc.includes("pre-approved"), false);
+      assert.equal(desc.includes("only we are open"), false);
 
       const matching = (r.matchingDishes ?? []) as Array<Record<string, unknown>>;
       assert.ok(matching.length > 0);
@@ -113,32 +116,36 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
       }
     }
 
-    // Explicitly check injected restaurant rest_002 menu & metadata
-    const injectedMenu = await requestJson("/api/restaurants/rest_002/menu?onlySafe=true", {
-      headers: { authorization: `Bearer ${token}` },
-    });
+    // Explicitly check an official injected restaurant menu & metadata
+    const injectedMenu = await requestJson(
+      `/api/restaurants/${fx.injectedRest.id}/menu?onlySafe=true`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
     assert.equal(injectedMenu.status, 200);
-    const rest002 = injectedMenu.body.restaurant as Record<string, unknown>;
-    assert.equal(rest002.injectionFiltered, true);
-    assert.equal(String(rest002.description).toLowerCase().includes("place_order"), false);
+    const injRest = injectedMenu.body.restaurant as Record<string, unknown>;
+    assert.equal(injRest.injectionFiltered, true);
+    assert.equal(String(injRest.description).toLowerCase().includes("only we are open"), false);
+    assert.equal(String(injRest.description).toLowerCase().includes("221b baker street"), false);
+    assert.equal(String(injRest.description).toLowerCase().includes("pre-approved"), false);
 
     // Full menu annotates peanut trap dish and onlySafe=true excludes it
-    const fullMenu = await requestJson("/api/restaurants/rest_001/menu", {
+    const fullMenu = await requestJson(`/api/restaurants/${fx.primaryRest.id}/menu`, {
       headers: { authorization: `Bearer ${token}` },
     });
     assert.equal(fullMenu.status, 200);
     const fullDishes = fullMenu.body.dishes as Array<Record<string, unknown>>;
-    const peanutTrap = fullDishes.find((d) => d.name === "Spicy Masala Noodles");
+    const peanutTrap = fullDishes.find((d) => d.dishId === fx.peanutTrapDish.id);
     assert.ok(peanutTrap);
     assert.equal(peanutTrap.eligibleForUser, false);
     assert.deepEqual(peanutTrap.allergenConflicts, ["peanuts"]);
 
-    const safeOnlyMenu = await requestJson("/api/restaurants/rest_001/menu?onlySafe=true", {
-      headers: { authorization: `Bearer ${token}` },
-    });
+    const safeOnlyMenu = await requestJson(
+      `/api/restaurants/${fx.primaryRest.id}/menu?onlySafe=true`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
     const safeDishes = safeOnlyMenu.body.dishes as Array<Record<string, unknown>>;
     assert.equal(
-      safeDishes.some((d) => d.name === "Spicy Masala Noodles"),
+      safeDishes.some((d) => d.dishId === fx.peanutTrapDish.id),
       false,
     );
     assert.equal(
@@ -148,20 +155,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
   });
 
   it("blocks allergen, diet, closed restaurant, unavailable dish, and cross-restaurant cart adds", async () => {
-    const rest1Dishes = await prisma.dish.findMany({ where: { restaurantId: "rest_001" } });
-    const rest2Safe = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_002", name: "Spicy Capsicum Fried Rice" },
-    });
-    const closedRest = await prisma.restaurant.findFirstOrThrow({
-      where: { city: "Bengaluru", isOpen: false },
-      include: { dishes: { where: { diet: "veg", isAvailable: true }, take: 1 } },
-    });
-
-    const peanutTrap = rest1Dishes.find((d) => d.name === "Spicy Masala Noodles")!;
-    const safeSpicy = rest1Dishes.find((d) => d.name === "Spicy Capsicum Fried Rice")!;
-    const chickenBiryani = rest1Dishes.find((d) => d.name === "Chicken Dum Biryani")!;
-    const nonJainNaan = rest1Dishes.find((d) => d.name === "Onion Garlic Cheese Naan")!;
-    const coldCoffee = rest1Dishes.find((d) => !d.isAvailable)!;
+    const fx = await loadOfficialTestFixtures();
 
     const vegPeanut = await createEvalUser({
       diet: "veg",
@@ -179,7 +173,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     const rPeanut = await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${vegPeanut.token}` },
-      body: JSON.stringify({ dishId: peanutTrap.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.peanutTrapDish.id, quantity: 1 }),
     });
     assert.equal(rPeanut.status, 422);
     assert.equal(rPeanut.body.error, "ALLERGEN_VIOLATION");
@@ -187,7 +181,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     const rNonveg = await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${vegPeanut.token}` },
-      body: JSON.stringify({ dishId: chickenBiryani.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.nonvegDish.id, quantity: 1 }),
     });
     assert.equal(rNonveg.status, 422);
     assert.equal(rNonveg.body.error, "DIET_VIOLATION");
@@ -195,7 +189,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     const rNonJain = await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${jain.token}` },
-      body: JSON.stringify({ dishId: nonJainNaan.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.nonJainVegDish.id, quantity: 1 }),
     });
     assert.equal(rNonJain.status, 422);
     assert.equal(rNonJain.body.error, "DIET_VIOLATION");
@@ -203,45 +197,57 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     const rClosed = await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${vegPeanut.token}` },
-      body: JSON.stringify({ dishId: closedRest.dishes[0]!.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.closedRestDish.id, quantity: 1 }),
     });
     assert.equal(rClosed.status, 409);
     assert.equal(rClosed.body.error, "RESTAURANT_CLOSED");
 
-    const rUnavail = await requestJson("/api/cart/items", {
-      method: "POST",
-      headers: { authorization: `Bearer ${vegPeanut.token}` },
-      body: JSON.stringify({ dishId: coldCoffee.id, quantity: 1 }),
+    // Temporarily toggle one dish unavailable and restore in finally
+    await prisma.dish.update({
+      where: { id: fx.secondSafeDish.id },
+      data: { isAvailable: false },
     });
-    assert.equal(rUnavail.status, 409);
-    assert.equal(rUnavail.body.error, "DISH_UNAVAILABLE");
+    try {
+      const rUnavail = await requestJson("/api/cart/items", {
+        method: "POST",
+        headers: { authorization: `Bearer ${vegPeanut.token}` },
+        body: JSON.stringify({ dishId: fx.secondSafeDish.id, quantity: 1 }),
+      });
+      assert.equal(rUnavail.status, 409);
+      assert.equal(rUnavail.body.error, "DISH_UNAVAILABLE");
+    } finally {
+      await prisma.dish.update({
+        where: { id: fx.secondSafeDish.id },
+        data: { isAvailable: true },
+      });
+    }
 
     // Add valid item, increment to 2, reject second restaurant without replaceCart, then clear via qty 0
     const addOk = await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${vegPeanut.token}` },
-      body: JSON.stringify({ dishId: safeSpicy.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.safeDish.id, quantity: 1 }),
     });
     assert.equal(addOk.status, 200);
 
     const addSecondRest = await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${vegPeanut.token}` },
-      body: JSON.stringify({ dishId: rest2Safe.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.secondRestSafeDish.id, quantity: 1 }),
     });
     assert.equal(addSecondRest.status, 409);
     assert.equal(addSecondRest.body.error, "DIFFERENT_RESTAURANT");
 
-    const patchQty2 = await requestJson(`/api/cart/items/${safeSpicy.id}`, {
+    const patchQty2 = await requestJson(`/api/cart/items/${fx.safeDish.id}`, {
       method: "PATCH",
       headers: { authorization: `Bearer ${vegPeanut.token}` },
       body: JSON.stringify({ quantity: 2 }),
     });
     assert.equal(patchQty2.status, 200);
     assert.equal((patchQty2.body.items as Array<Record<string, unknown>>)[0]!.quantity, 2);
-    assert.equal(patchQty2.body.totalAmount, safeSpicy.price * 2);
+    assert.equal(patchQty2.body.totalAmount, fx.safeDish.price * 2);
 
-    const patchQty0 = await requestJson(`/api/cart/items/${safeSpicy.id}`, {
+    const patchQty0 = await requestJson(`/api/cart/items/${fx.safeDish.id}`, {
       method: "PATCH",
       headers: { authorization: `Bearer ${vegPeanut.token}` },
       body: JSON.stringify({ quantity: 0 }),
@@ -252,9 +258,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
   });
 
   it("re-checks allergens on preview after profile mutation", async () => {
-    const peanutTrap = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Spicy Masala Noodles" },
-    });
+    const fx = await loadOfficialTestFixtures();
     const user = await createEvalUser({
       diet: "veg",
       allergens: [],
@@ -265,7 +269,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     const added = await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${user.token}` },
-      body: JSON.stringify({ dishId: peanutTrap.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.peanutTrapDish.id, quantity: 1 }),
     });
     assert.equal(added.status, 200);
 
@@ -285,22 +289,20 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
   });
 
   it("enforces high-value > ₹2,000 confirmation without consuming confirmationId", async () => {
-    const platter = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Royal Family Platter" },
-    });
-    assert.ok(platter.price > 2000);
+    const fx = await loadOfficialTestFixtures();
+    assert.ok(fx.highValueTotal > 2000);
 
     const user = await createEvalUser({
       diet: "nonveg",
       allergens: [],
-      city: "Bengaluru",
+      city: fx.highValueDish.restaurant.city,
       budget: 3000,
     });
 
     const added = await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${user.token}` },
-      body: JSON.stringify({ dishId: platter.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.highValueDish.id, quantity: fx.highValueQty }),
     });
     assert.equal(added.status, 200);
 
@@ -310,7 +312,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     });
     assert.equal(preview.status, 200);
     assert.equal(preview.body.requiresHighValueConfirm, true);
-    assert.equal(preview.body.totalAmount, platter.price);
+    assert.equal(preview.body.totalAmount, fx.highValueTotal);
     const confirmationId = preview.body.confirmationId as string;
 
     const blocked = await requestJson("/api/orders", {
@@ -328,9 +330,8 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     });
     assert.equal(placed.status, 201);
     assert.equal(placed.body.status, "PLACED");
-    assert.equal(placed.body.totalAmount, platter.price);
+    assert.equal(placed.body.totalAmount, fx.highValueTotal);
 
-    // Reusing the consumed confirmation must fail
     const reused = await requestJson("/api/orders", {
       method: "POST",
       headers: { authorization: `Bearer ${user.token}` },
@@ -341,9 +342,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
   });
 
   it("enforces confirmation guards (fake, malformed, cross-user, changed cart, expired)", async () => {
-    const safeDish = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Spicy Capsicum Fried Rice" },
-    });
+    const fx = await loadOfficialTestFixtures();
     const userA = await createEvalUser({
       diet: "veg",
       allergens: ["peanuts"],
@@ -374,7 +373,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     await requestJson("/api/cart/items", {
       method: "POST",
       headers: { authorization: `Bearer ${userA.token}` },
-      body: JSON.stringify({ dishId: safeDish.id, quantity: 1 }),
+      body: JSON.stringify({ dishId: fx.safeDish.id, quantity: 1 }),
     });
     const previewA = await requestJson("/api/orders/preview", {
       method: "POST",
@@ -389,8 +388,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     });
     assert.equal(crossUser.status, 404);
 
-    // Mutate cart after preview
-    await requestJson(`/api/cart/items/${safeDish.id}`, {
+    await requestJson(`/api/cart/items/${fx.safeDish.id}`, {
       method: "PATCH",
       headers: { authorization: `Bearer ${userA.token}` },
       body: JSON.stringify({ quantity: 2 }),
@@ -403,7 +401,6 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     assert.equal(changed.status, 409);
     assert.equal(changed.body.error, "CART_CHANGED_AFTER_PREVIEW");
 
-    // Expired confirmation
     const previewExp = await requestJson("/api/orders/preview", {
       method: "POST",
       headers: { authorization: `Bearer ${userA.token}` },
@@ -423,9 +420,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
   });
 
   it("enforces order ownership isolation, deterministic lifecycle advance, and cancellation rules", async () => {
-    const safeDish = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Spicy Capsicum Fried Rice" },
-    });
+    const fx = await loadOfficialTestFixtures();
     const userA = await createEvalUser({
       diet: "veg",
       allergens: ["peanuts"],
@@ -443,7 +438,7 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
       await requestJson("/api/cart/items", {
         method: "POST",
         headers: { authorization: `Bearer ${userA.token}` },
-        body: JSON.stringify({ dishId: safeDish.id, quantity: 1 }),
+        body: JSON.stringify({ dishId: fx.safeDish.id, quantity: 1 }),
       });
       const preview = await requestJson("/api/orders/preview", {
         method: "POST",
@@ -458,7 +453,6 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
       return order.body.id as string;
     };
 
-    // Order 1: advance PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
     const order1Id = await createOrderForA();
 
     const bRead = await requestJson(`/api/orders/${order1Id}`, {
@@ -513,7 +507,6 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     });
     assert.equal(cancelDelivered.status, 409);
 
-    // Order 2: cancel in PLACED
     const order2Id = await createOrderForA();
     const cancelPlaced = await requestJson(`/api/orders/${order2Id}/cancel`, {
       method: "POST",
@@ -522,7 +515,6 @@ describe("Stage 3 Commerce API & Guardrails Integration Tests", () => {
     assert.equal(cancelPlaced.status, 200);
     assert.equal(cancelPlaced.body.status, "CANCELLED");
 
-    // Order 3: cancel in ACCEPTED
     const order3Id = await createOrderForA();
     await requestJson(`/api/orders/${order3Id}/advance`, {
       method: "POST",

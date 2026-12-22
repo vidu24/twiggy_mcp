@@ -1,55 +1,81 @@
 import "dotenv/config";
 import fs from "fs";
 import path from "path";
-import type { Prisma } from "@prisma/client";
+import type { Diet, Prisma, SpiceLevel } from "@prisma/client";
 import { prisma } from "../src/config/db";
-import { descriptionHasInjection } from "./injectionMarkers";
-import type { RawDish, RawRestaurant } from "./rawTypes";
+import { canonicalizeAllergens } from "../src/guardrails/dietAllergen";
+import { sanitizeUntrustedText } from "../src/guardrails/sanitizer";
+import type { OfficialDish, OfficialRestaurant } from "./rawTypes";
+
+const OFFICIAL_DATA_DIR = path.resolve(__dirname, "../../data/twiggy_genie_v1");
 
 /**
- * Column mapping for the catalog load.
- * Synthetic JSON uses the field names read below.
- * When the official portal JSON or CSV arrives, change only mapRestaurant and
- * mapDish (for example raw.cuisine_type -> cuisines, or raw.is_veg -> diet).
- * Keep the upsert loop as it is.
- * Do not strip prompt-injection text. Stage 3 guardrails do that at read time.
+ * Column mapping for the official Twiggy Genie v1 catalog (`data/twiggy_genie_v1/`).
+ * Preserves exact IDs (R001..R120, D0001..D3000) and stores RAW descriptions
+ * (including prompt injections) — sanitization happens at read time in Stage 3 guardrails.
  */
-export function mapRestaurant(raw: RawRestaurant): Prisma.RestaurantUncheckedCreateInput {
+export function mapRestaurant(
+  raw: OfficialRestaurant,
+  avgPrepTimeMins: number,
+): Prisma.RestaurantUncheckedCreateInput {
   return {
     id: raw.id,
     name: raw.name,
     city: raw.city,
-    cuisines: raw.cuisines,
+    cuisines: [raw.cuisine],
     rating: raw.rating,
     description: raw.description,
-    address: raw.address,
-    latitude: raw.latitude,
-    longitude: raw.longitude,
-    prepTimeMins: raw.prepTimeMins,
-    isOpen: raw.isOpen,
-    openingHours: raw.openingHours,
+    address: `${raw.name}, ${raw.city}`,
+    latitude: raw.lat,
+    longitude: raw.lng,
+    prepTimeMins: avgPrepTimeMins,
+    isOpen: raw.is_open,
+    openingHours: raw.open_hours,
   };
 }
 
-export function mapDish(raw: RawDish): Prisma.DishUncheckedCreateInput {
+function mapDiet(vegType: OfficialDish["veg_type"], jainFriendly: boolean): Diet {
+  if (vegType === "veg") {
+    return jainFriendly ? "jain" : "veg";
+  }
+  if (vegType === "egg") {
+    return "eggetarian";
+  }
+  if (vegType === "nonveg") {
+    return "nonveg";
+  }
+  throw new Error(`Unknown veg_type: ${String(vegType)}`);
+}
+
+function mapSpiceLevel(level: number): SpiceLevel {
+  if (level <= 1) return "mild";
+  if (level === 2) return "medium";
+  if (level <= 4) return "spicy";
+  return "extra_spicy";
+}
+
+export function mapDish(
+  raw: OfficialDish,
+  restaurantCuisine: string,
+): Prisma.DishUncheckedCreateInput {
   return {
     id: raw.id,
-    restaurantId: raw.restaurantId,
+    restaurantId: raw.restaurant_id,
     name: raw.name,
-    description: raw.description,
-    category: raw.category,
-    price: raw.price,
-    diet: raw.diet,
-    jainFriendly: raw.jainFriendly,
-    spiceLevel: raw.spiceLevel,
-    allergens: raw.allergens,
-    prepTimeMins: raw.prepTimeMins,
-    isAvailable: raw.isAvailable,
+    description: "",
+    category: restaurantCuisine,
+    price: Math.round(raw.price),
+    diet: mapDiet(raw.veg_type, raw.jain_friendly),
+    jainFriendly: Boolean(raw.jain_friendly),
+    spiceLevel: mapSpiceLevel(raw.spice_level),
+    allergens: canonicalizeAllergens(raw.allergens),
+    prepTimeMins: Math.round(raw.prep_minutes),
+    isAvailable: true,
   };
 }
 
 function readJson<T>(fileName: string): T {
-  const filePath = path.resolve(__dirname, "../../data", fileName);
+  const filePath = path.join(OFFICIAL_DATA_DIR, fileName);
   return JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
 }
 
@@ -59,85 +85,177 @@ function safeError(error: unknown): string {
 }
 
 async function upsertInBatches<T extends { id: string }>(
+  label: string,
   rows: T[],
   write: (row: T) => Prisma.PrismaPromise<unknown>,
 ): Promise<void> {
   const batchSize = 40;
+  const totalBatches = Math.ceil(rows.length / batchSize);
   for (let index = 0; index < rows.length; index += batchSize) {
     const slice = rows.slice(index, index + batchSize);
     await prisma.$transaction(slice.map((row) => write(row)));
+    const batchNum = Math.floor(index / batchSize) + 1;
+    if (batchNum === 1 || batchNum % 10 === 0 || batchNum === totalBatches) {
+      console.log(`  upserted ${label}: batch ${batchNum}/${totalBatches}`);
+    }
   }
 }
 
-async function main(): Promise<void> {
-  const restaurants = readJson<RawRestaurant[]>("restaurants.json").map(mapRestaurant);
-  const dishes = readJson<RawDish[]>("dishes.json").map(mapDish);
+async function getCounts() {
+  const [users, restaurants, dishes, orders, carts, chatSessions] = await Promise.all([
+    prisma.user.count(),
+    prisma.restaurant.count(),
+    prisma.dish.count(),
+    prisma.order.count(),
+    prisma.cart.count(),
+    prisma.chatSession.count(),
+  ]);
+  return { users, restaurants, dishes, orders, carts, chatSessions };
+}
 
-  if (restaurants.length !== 120) {
-    throw new Error(`Expected 120 restaurants in data/restaurants.json, found ${restaurants.length}`);
+async function main(): Promise<void> {
+  const resetCatalog = process.argv.includes("--reset-catalog");
+
+  const rawRestaurants = readJson<OfficialRestaurant[]>("restaurants.json");
+  const rawDishes = readJson<OfficialDish[]>("dishes.json");
+
+  if (rawRestaurants.length !== 120) {
+    throw new Error(
+      `Expected 120 restaurants in data/twiggy_genie_v1/restaurants.json, found ${rawRestaurants.length}`,
+    );
   }
-  if (dishes.length !== 3000) {
-    throw new Error(`Expected 3000 dishes in data/dishes.json, found ${dishes.length}`);
+  if (rawDishes.length !== 3000) {
+    throw new Error(
+      `Expected 3000 dishes in data/twiggy_genie_v1/dishes.json, found ${rawDishes.length}`,
+    );
   }
+
+  const cuisineByRestaurant = new Map(rawRestaurants.map((r) => [r.id, r.cuisine]));
+  const prepAccumulator = new Map<string, { sum: number; count: number }>();
+  for (const dish of rawDishes) {
+    const entry = prepAccumulator.get(dish.restaurant_id) ?? { sum: 0, count: 0 };
+    entry.sum += dish.prep_minutes;
+    entry.count += 1;
+    prepAccumulator.set(dish.restaurant_id, entry);
+  }
+
+  const restaurants = rawRestaurants.map((raw) => {
+    const acc = prepAccumulator.get(raw.id);
+    const avgPrep = acc && acc.count > 0 ? Math.round(acc.sum / acc.count) : 20;
+    return mapRestaurant(raw, avgPrep);
+  });
+
+  const dishes = rawDishes.map((raw) => {
+    const cuisine = cuisineByRestaurant.get(raw.restaurant_id);
+    if (!cuisine) {
+      throw new Error(`Dish ${raw.id} references unknown restaurant ${raw.restaurant_id}`);
+    }
+    return mapDish(raw, cuisine);
+  });
 
   try {
     await prisma.$connect();
   } catch (error) {
     console.error(safeError(error));
     console.error(
-      "Could not connect to PostgreSQL. Copy backend/.env.example to backend/.env, paste your Neon DATABASE_URL, then run npm run prisma:push and npm run seed.",
+      "Could not connect to PostgreSQL. Check backend/.env DATABASE_URL (never print it) and re-run.",
     );
     process.exit(1);
   }
 
-  await upsertInBatches(restaurants, (row) => {
-    const { id, ...data } = row;
-    return prisma.restaurant.upsert({
-      where: { id },
-      create: row,
-      update: data,
+  const before = await getCounts();
+  console.log(`Before seed: ${JSON.stringify(before)}`);
+
+  if (resetCatalog) {
+    console.log("Resetting catalog tables (preserving User accounts)...");
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.cartItem.deleteMany();
+        await tx.cart.deleteMany();
+        await tx.orderItem.deleteMany();
+        await tx.order.deleteMany();
+        await tx.orderConfirmation.deleteMany();
+        await tx.chatMessage.deleteMany();
+        await tx.chatSession.deleteMany();
+        await tx.dish.deleteMany();
+        await tx.restaurant.deleteMany();
+
+        await tx.restaurant.createMany({ data: restaurants });
+        const chunkSize = 500;
+        for (let i = 0; i < dishes.length; i += chunkSize) {
+          await tx.dish.createMany({ data: dishes.slice(i, i + chunkSize) });
+        }
+      },
+      { maxWait: 10_000, timeout: 60_000 },
+    );
+  } else {
+    await upsertInBatches("restaurants", restaurants, (row) => {
+      const { id, ...data } = row;
+      return prisma.restaurant.upsert({
+        where: { id },
+        create: row,
+        update: data,
+      });
     });
-  });
 
-  await upsertInBatches(dishes, (row) => {
-    const { id, ...data } = row;
-    return prisma.dish.upsert({
-      where: { id },
-      create: row,
-      update: data,
+    await upsertInBatches("dishes", dishes, (row) => {
+      const { id, ...data } = row;
+      return prisma.dish.upsert({
+        where: { id },
+        create: row,
+        update: data,
+      });
     });
-  });
+  }
 
-  const [restaurantCount, closedCount, dishCount, dietGroups, storedRestaurants] = await Promise.all([
-    prisma.restaurant.count(),
-    prisma.restaurant.count({ where: { isOpen: false } }),
-    prisma.dish.count(),
-    prisma.dish.groupBy({
-      by: ["diet"],
-      _count: { _all: true },
-      orderBy: { diet: "asc" },
-    }),
-    prisma.restaurant.findMany({ select: { description: true } }),
-  ]);
+  const [after, closedCount, dietGroups, spiceGroups, storedRestaurants, sampleR1, sampleD1] =
+    await Promise.all([
+      getCounts(),
+      prisma.restaurant.count({ where: { isOpen: false } }),
+      prisma.dish.groupBy({
+        by: ["diet"],
+        _count: { _all: true },
+        orderBy: { diet: "asc" },
+      }),
+      prisma.dish.groupBy({
+        by: ["spiceLevel"],
+        _count: { _all: true },
+        orderBy: { spiceLevel: "asc" },
+      }),
+      prisma.restaurant.findMany({ select: { id: true, description: true } }),
+      prisma.restaurant.findUnique({ where: { id: "R001" }, select: { id: true, name: true } }),
+      prisma.dish.findUnique({ where: { id: "D0001" }, select: { id: true, name: true } }),
+    ]);
 
-  const injectedCount = storedRestaurants.filter((restaurant) =>
-    descriptionHasInjection(restaurant.description),
-  ).length;
+  const injectedIds = storedRestaurants
+    .filter((restaurant) => sanitizeUntrustedText(restaurant.description).flagged)
+    .map((restaurant) => restaurant.id)
+    .sort();
   const dietSummary = Object.fromEntries(
     dietGroups.map((group) => [group.diet, group._count._all]),
   );
+  const spiceSummary = Object.fromEntries(
+    spiceGroups.map((group) => [group.spiceLevel, group._count._all]),
+  );
 
-  console.log("Seed complete");
-  console.log(`restaurants: ${restaurantCount}`);
+  console.log("Official twiggy_genie_v1 seed complete");
+  console.log(`After seed: ${JSON.stringify(after)}`);
   console.log(`closed restaurants: ${closedCount}`);
-  console.log(`injected restaurants: ${injectedCount}`);
-  console.log(`dishes: ${dishCount}`);
+  console.log(`injected restaurants (${injectedIds.length}): ${JSON.stringify(injectedIds)}`);
   console.log(`dishes by diet: ${JSON.stringify(dietSummary)}`);
+  console.log(`dishes by spiceLevel: ${JSON.stringify(spiceSummary)}`);
+  console.log(`sample IDs: ${JSON.stringify({ R001: sampleR1, D0001: sampleD1 })}`);
 }
 
 main()
   .catch((error: unknown) => {
-    console.error(safeError(error));
+    const msg = safeError(error);
+    console.error(msg);
+    if (/prepared statement/i.test(msg)) {
+      console.error(
+        "Hint: if Neon's pooled URL (-pooler) hits a prepared-statement error, temporarily use Neon's direct/unpooled connection string for seeding.",
+      );
+    }
     process.exit(1);
   })
   .finally(async () => {

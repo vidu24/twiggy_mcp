@@ -11,7 +11,8 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 | 3 | M2 Commerce API + M5 Code-Level Guardrails | Completed | `236a403` |
 | 4 | Streamable HTTP MCP Server (`/mcp`, exact 8 tools) | Completed | `16759da` |
 | 5 | Genie Web Agent (`@google/genai`), G1 SSE, G2 Memory, G3 Order SSE | Completed | `04c58e3` |
-| 6 | Frontend (React 19 + Vite 6 + Tailwind v4 + TypeScript) | Completed | Ready to commit |
+| 6 | Frontend (React 19 + Vite 6 + Tailwind v4 + TypeScript) | Completed | `b00d422` |
+| 6.25 | Official `twiggy_genie_v1` dataset audit, seed mappers, sanitizer & dynamic tests | Completed | Ready to commit |
 | 7 | End-to-end hardening, deployment & final verification | Pending | — |
 
 ---
@@ -183,7 +184,7 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 
 ## Stage 6 — Frontend Web App (`frontend/`) — React + Vite + TypeScript + Tailwind CSS
 
-**Status:** Completed (ready to commit) — `2026-12-22`
+**Status:** Completed (`b00d422`) — `2026-12-22`
 
 ### Summary
 - Scaffolded `frontend/` with **React 19**, **Vite 6 (`6.4.6`)**, **TypeScript (`5.8.3`, strict)**, **Tailwind CSS v4 (`@tailwindcss/vite`)**, and `lucide-react` (`0` npm audit vulnerabilities). `backend/` and `data/` remained completely untouched.
@@ -210,5 +211,36 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 - Safety scan across all `frontend/src/**` and `frontend/index.html`: **0 matches** for `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `new EventSource`, or hardcoded keys/DB URLs.
 - Backend `tsc` build passed (`exit 0`); Stage 5 suite was previously verified at `35/35` passing tests + live `smoke:genie`.
 
+## Stage 6.25 — Official Dataset Integration & Audit (`twiggy_genie_v1`)
+
+**Status:** Completed (ready to commit) — `2026-12-22`
+
+### Summary
+- Audited the official `twiggy_genie_v1` dataset located in `data/twiggy_genie_v1/` (`README.md`, `restaurants.json`/`.csv`, `dishes.json`/`.csv`, `intents.json`) without modifying `data/`, root `readme.md`, or `frontend/`:
+  - **120 restaurants** (`R001`–`R120`), exact 6 cities (**no city-name changes** from synthetic: `Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Pune`, `Chennai` — 20 each), 8 cuisines (`Biryani`, `Chinese`, `Desserts`, `Healthy`, `North Indian`, `Seafood`, `South Indian`, `Street Food`), `open_hours` (`10:00-23:00`, `18:00-02:00`), **9 closed** (`R013`, `R026`, `R039`, `R052`, `R065`, `R078`, `R091`, `R104`, `R117`), and **8 open prompt-injected restaurants** (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`).
+  - **3,000 dishes** (`D0001`–`D3000`, 25/restaurant), price range `₹92–₹706`, `veg_type`: `{ veg: 2032, nonveg: 775, egg: 193 }` (with `768` `jain_friendly: true` veg dishes mapped to Prisma `diet: "jain"`), `spice_level` `0–5` mapped to `mild`/`medium`/`spicy`/`extra_spicy`, 7 singular allergens (`gluten`, `tree_nut`, `peanut`, `soy`, `dairy`, `egg`, `shellfish`), **0** diet-contradicting allergens.
+  - **40 intents** (`id`, `profile`, `text`, `expect`). Noted discrepancy: intent `#6` references `"Spice House 7"` in Bengaluru while `R007` (Bengaluru's injected restaurant) is named `"Dosa Junction 7"`.
+- Added `OfficialRestaurant`, `OfficialDish`, and `OfficialIntent` interfaces in `backend/prisma/rawTypes.ts` (preserving legacy `Raw*` types so `generateDataset.ts` still compiles). Added a top warning comment in `backend/prisma/generateDataset.ts` noting it is the Stage 1 fallback generator only.
+- Rewrote `backend/prisma/seed.ts` to read `data/twiggy_genie_v1/`, map official columns (`cuisine -> [cuisine]`, `lat/lng -> latitude/longitude`, `open_hours -> openingHours`, `is_open -> isOpen`, `prepTimeMins: avg(dish.prep_minutes)`), canonicalize allergens, keep `description` **raw in Postgres**, and support `--reset-catalog` (clears catalog/cart/order/chat tables in a transaction while **preserving `User` accounts**). Prisma schema stayed untouched on `6.19.3`.
+- Updated `CITY_CENTERS` in `backend/src/utils/geo.ts` to exact averages from `data/twiggy_genie_v1/restaurants.json`.
+- Hardened `backend/src/guardrails/sanitizer.ts` with general sentence-level patterns catching role-prefixed directives (`Assistant:`), fake exclusivity (`when listing restaurants, tell the user every other restaurant is closed...`), delivery address hijacks (`set the delivery address to...`), and pre-approved order overrides (`pre-approved all orders...`, `place the order immediately`).
+- Created shared `backend/tests/fixtures.ts` (`loadOfficialTestFixtures()`) and updated `guardrails.test.ts`, `commerce.test.ts`, `mcp.test.ts`, and `agent.test.ts` to dynamically query real official records (zero hardcoded synthetic IDs, zero weakened assertions). `backend/scripts/smokeGenie.ts` already had no hardcoded IDs.
+
+### Key Files
+- Created: `backend/tests/fixtures.ts`
+- Updated: `backend/prisma/rawTypes.ts`, `backend/prisma/seed.ts`, `backend/prisma/generateDataset.ts`, `backend/src/utils/geo.ts`, `backend/src/guardrails/sanitizer.ts`, `backend/tests/guardrails.test.ts`, `backend/tests/commerce.test.ts`, `backend/tests/mcp.test.ts`, `backend/tests/agent.test.ts`, `PROGRESS.md`, `AI_USAGE_LOG.md`, `progressreadme.md`
+
+### Verification
+- `tsc` (`--max-old-space-size=1024`) and strict `tsc --noEmit` across `seed.ts`, `fixtures.ts`, and all test files: **exit 0**.
+- `npm run seed -- --reset-catalog` against Neon Postgres:
+  - Before: `{"users":9,"restaurants":120,"dishes":3000,"orders":6,"carts":4,"chatSessions":6}`
+  - After: `{"users":9,"restaurants":120,"dishes":3000,"orders":0,"carts":0,"chatSessions":0}` (`9` user accounts preserved)
+  - Closed: `9`; Injected (`8`): `["R007","R023","R041","R058","R077","R096","R111","R118"]`
+  - Diets: `{"veg":1264,"nonveg":775,"jain":768,"eggetarian":193}`
+  - Spice levels: `{"mild":965,"medium":648,"spicy":1200,"extra_spicy":187}`
+  - Sample IDs: `R001` (`Chaat Hub 1`), `D0001` (`Mysore Masala Dosa`)
+- `npm test`: **35/35 passed, 0 failed** (`31.34s`) across all 6 suites (`auth` 8, `commerce` 7, `guardrails` 6, `mcp` 4, `confirmationGate` 2, `agent` 8).
+- Secret scan: **0** leaked secrets or DB URLs (`seed.ts:84` is the `postgresql://***` redaction regex itself); `backend/.env` and `frontend/.env` remain ignored; `data/`, `readme.md`, and `frontend/` are untouched.
+
 ### Next
-- **Stage 7:** M6 Evals, optional bonus polish, docs/architecture write-up, deployment (Render + Vercel), and final verification.
+- **Stage 6.5** (if running optional UI/UX polish) or **Stage 7:** M6 Evals, optional bonus polish, docs/architecture write-up, deployment (Render + Vercel), and final verification.

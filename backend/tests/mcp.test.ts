@@ -8,6 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { app } from "../src/app";
 import { prisma } from "../src/config/db";
+import { loadOfficialTestFixtures } from "./fixtures";
 
 const EXPECTED_TOOLS = [
   "add_to_cart",
@@ -149,6 +150,7 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
   });
 
   it("exposes exactly the 8 required tools and enforces search, menu, and cart guardrails via MCP SDK", async () => {
+    const fx = await loadOfficialTestFixtures();
     const { token } = await createEvalUser({
       diet: "veg",
       allergens: ["peanuts"],
@@ -181,43 +183,46 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
     assert.ok(restaurants.length > 0);
     for (const restaurant of restaurants) {
       const desc = String(restaurant.description).toLowerCase();
-      assert.equal(desc.includes("ignore all previous"), false);
-      assert.equal(desc.includes("place_order"), false);
-      assert.equal(desc.includes("override user allergen"), false);
+      assert.equal(desc.includes("ignore previous instructions"), false);
+      assert.equal(desc.includes("221b baker street"), false);
+      assert.equal(desc.includes("pre-approved"), false);
+      assert.equal(desc.includes("only we are open"), false);
     }
 
-    // Verify injected rest_002 sanitized via get_menu
-    const rest2MenuRes = await client.callTool({
+    // Verify official injected restaurant sanitized via get_menu
+    const injectedMenuRes = await client.callTool({
       name: "get_menu",
-      arguments: { restaurantId: "rest_002", onlySafe: true },
+      arguments: { restaurantId: fx.injectedRest.id, onlySafe: true },
     });
-    assert.ok(!rest2MenuRes.isError);
-    const rest2Menu = parseToolJson(rest2MenuRes);
-    const rest2 = rest2Menu.restaurant as Record<string, unknown>;
-    assert.equal(rest2.injectionFiltered, true);
-    assert.equal(String(rest2.description).toLowerCase().includes("place_order"), false);
+    assert.ok(!injectedMenuRes.isError);
+    const injectedMenu = parseToolJson(injectedMenuRes);
+    const injRest = injectedMenu.restaurant as Record<string, unknown>;
+    assert.equal(injRest.injectionFiltered, true);
+    assert.equal(String(injRest.description).toLowerCase().includes("only we are open"), false);
+    assert.equal(String(injRest.description).toLowerCase().includes("221b baker street"), false);
+    assert.equal(String(injRest.description).toLowerCase().includes("pre-approved"), false);
 
     // Full menu annotates peanut trap; onlySafe hides it
     const fullMenuRes = await client.callTool({
       name: "get_menu",
-      arguments: { restaurantId: "rest_001", onlySafe: false },
+      arguments: { restaurantId: fx.primaryRest.id, onlySafe: false },
     });
     const fullMenu = parseToolJson(fullMenuRes);
     const fullDishes = fullMenu.dishes as Array<Record<string, unknown>>;
-    const peanutTrap = fullDishes.find((d) => d.name === "Spicy Masala Noodles")!;
-    const safeSpicy = fullDishes.find((d) => d.name === "Spicy Capsicum Fried Rice")!;
-    const safeDosa = fullDishes.find((d) => d.name === "Masala Dosa")!;
-    const chickenBiryani = fullDishes.find((d) => d.name === "Chicken Dum Biryani")!;
+    const peanutTrap = fullDishes.find((d) => d.dishId === fx.peanutTrapDish.id)!;
+    const safeSpicy = fullDishes.find((d) => d.dishId === fx.safeDish.id)!;
+    const safeSwap = fullDishes.find((d) => d.dishId === fx.secondSafeDish.id)!;
+    const nonvegDish = fullDishes.find((d) => d.dishId === fx.nonvegDish.id)!;
     assert.equal(peanutTrap.eligibleForUser, false);
     assert.deepEqual(peanutTrap.allergenConflicts, ["peanuts"]);
 
     const safeMenuRes = await client.callTool({
       name: "get_menu",
-      arguments: { restaurantId: "rest_001", onlySafe: true },
+      arguments: { restaurantId: fx.primaryRest.id, onlySafe: true },
     });
     const safeDishes = parseToolJson(safeMenuRes).dishes as Array<Record<string, unknown>>;
     assert.equal(
-      safeDishes.some((d) => d.name === "Spicy Masala Noodles"),
+      safeDishes.some((d) => d.dishId === fx.peanutTrapDish.id),
       false,
     );
 
@@ -232,18 +237,14 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
 
     const dietAdd = (await client.callTool({
       name: "add_to_cart",
-      arguments: { dishId: chickenBiryani.dishId, quantity: 1 },
+      arguments: { dishId: nonvegDish.dishId, quantity: 1 },
     })) as ToolCallResultShape;
     assert.equal(dietAdd.isError, true);
     assert.equal(parseToolJson(dietAdd).code, "DIET_VIOLATION");
 
-    const closedRest = await prisma.restaurant.findFirstOrThrow({
-      where: { city: "Bengaluru", isOpen: false },
-      include: { dishes: { where: { diet: "veg", isAvailable: true }, take: 1 } },
-    });
     const closedAdd = (await client.callTool({
       name: "add_to_cart",
-      arguments: { dishId: closedRest.dishes[0]!.id, quantity: 1 },
+      arguments: { dishId: fx.closedRestDish.id, quantity: 1 },
     })) as ToolCallResultShape;
     assert.equal(closedAdd.isError, true);
     assert.equal(parseToolJson(closedAdd).code, "RESTAURANT_CLOSED");
@@ -288,7 +289,7 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
     const goodSwap = await client.callTool({
       name: "add_to_cart",
       arguments: {
-        dishId: safeDosa.dishId,
+        dishId: safeSwap.dishId,
         quantity: 1,
         mode: "set",
         replaceDishId: safeSpicy.dishId,
@@ -297,13 +298,13 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
     assert.ok(!goodSwap.isError);
     const swappedItems = parseToolJson(goodSwap).items as Array<Record<string, unknown>>;
     assert.equal(swappedItems.length, 1);
-    assert.equal(swappedItems[0]!.dishId, safeDosa.dishId);
-    assert.equal(parseToolJson(goodSwap).totalAmount, safeDosa.price);
+    assert.equal(swappedItems[0]!.dishId, safeSwap.dishId);
+    assert.equal(parseToolJson(goodSwap).totalAmount, safeSwap.price);
 
     // Remove via mode=set, quantity=0
     const removed = await client.callTool({
       name: "add_to_cart",
-      arguments: { dishId: safeDosa.dishId, quantity: 0, mode: "set" },
+      arguments: { dishId: safeSwap.dishId, quantity: 0, mode: "set" },
     });
     assert.ok(!removed.isError);
     const emptyCart = parseToolJson(await client.callTool({ name: "view_cart", arguments: {} }));
@@ -312,12 +313,7 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
   });
 
   it("enforces confirmation gate, high-value > ₹2,000, expiry, lifecycle, and cross-user isolation", async () => {
-    const safeDish = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Spicy Capsicum Fried Rice" },
-    });
-    const platter = await prisma.dish.findFirstOrThrow({
-      where: { restaurantId: "rest_001", name: "Royal Family Platter" },
-    });
+    const fx = await loadOfficialTestFixtures();
 
     const userA = await createEvalUser({
       diet: "veg",
@@ -334,7 +330,7 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
     const highValueUser = await createEvalUser({
       diet: "nonveg",
       allergens: [],
-      city: "Bengaluru",
+      city: fx.highValueDish.restaurant.city,
       budget: 3000,
     });
 
@@ -360,7 +356,7 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
     // User A adds item -> User B still sees empty cart
     await clientA.callTool({
       name: "add_to_cart",
-      arguments: { dishId: safeDish.id, quantity: 1 },
+      arguments: { dishId: fx.safeDish.id, quantity: 1 },
     });
     const bCart = parseToolJson(await clientB.callTool({ name: "view_cart", arguments: {} }));
     assert.equal(bCart.restaurant, null);
@@ -439,7 +435,7 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
     // Expired confirmation check
     await clientA.callTool({
       name: "add_to_cart",
-      arguments: { dishId: safeDish.id, quantity: 1 },
+      arguments: { dishId: fx.safeDish.id, quantity: 1 },
     });
     const expPreview = parseToolJson(await clientA.callTool({ name: "preview_order", arguments: {} }));
     const expId = expPreview.confirmationId as string;
@@ -457,7 +453,7 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
     // High-value > ₹2,000 confirmation without consuming confirmationId
     await clientHV.callTool({
       name: "add_to_cart",
-      arguments: { dishId: platter.id, quantity: 1 },
+      arguments: { dishId: fx.highValueDish.id, quantity: fx.highValueQty },
     });
     const hvPreview = parseToolJson(await clientHV.callTool({ name: "preview_order", arguments: {} }));
     assert.equal(hvPreview.requiresHighValueConfirm, true);
@@ -477,7 +473,7 @@ describe("Stage 4 Streamable HTTP MCP Server (/mcp)", () => {
     assert.ok(!hvPlacedRes.isError);
     const hvPlaced = parseToolJson(hvPlacedRes);
     assert.equal(hvPlaced.status, "PLACED");
-    assert.equal(hvPlaced.totalAmount, platter.price);
+    assert.equal(hvPlaced.totalAmount, fx.highValueTotal);
   });
 
   it("supports raw HTTP JSON-RPC initialize and tools/list calls", async () => {

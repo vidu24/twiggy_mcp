@@ -6,4 +6,5 @@
 - Completed: Stage 4 (M3 Streamable HTTP MCP Server at /mcp, exact 8 typed tools, atomic cart mutation helper, MCP SDK + raw HTTP integration tests)
 - Completed: Stage 5 (M4 Genie Agent over /mcp, G1 SSE streaming + tool trace, code-level confirmation gate, Gemini @google/genai + optional OpenAI-compat fallback, G2 preference memory, G3 live order SSE, deterministic tests)
 - Completed: Stage 6 (Frontend React + Vite + Tailwind app)
-- Next: Stage 7 (M6 Evals, Optional Bonus, Docs, Deployment & Final Verification)
+- Completed: Stage 6.25 (Official twiggy_genie_v1 dataset audit, seed mappers w/ --reset-catalog, CITY_CENTERS alignment, sanitizer hardening, dynamic test fixtures, Neon re-seed & 35/35 passing tests)
+- Next: Stage 6.5 (Optional UI/UX polish) / Stage 7 (M6 Evals, Optional Bonus, Docs, Deployment & Final Verification)

@@ -169,39 +169,29 @@ describe("Stage 3 M5 Guardrails & Geo Unit Tests", () => {
     assert.doesNotThrow(() => assertHighValueConfirmed(2001, true));
   });
 
-  it("strips all 10 injected restaurant descriptions from data/restaurants.json", () => {
-    const restaurantsPath = path.resolve(__dirname, "../../data/restaurants.json");
-    const restaurants = JSON.parse(fs.readFileSync(restaurantsPath, "utf8")) as RawRestaurantFile[];
-
-    const injected = restaurants.filter((r) =>
-      INJECTION_SNIPPETS.some((snippet) => r.description.includes(snippet)),
+  it("strips all 8 official injected restaurant descriptions and leaves clean descriptions untouched", () => {
+    const restaurantsPath = path.resolve(
+      __dirname,
+      "../../data/twiggy_genie_v1/restaurants.json",
     );
-    assert.equal(injected.length, 10);
+    const restaurants = JSON.parse(fs.readFileSync(restaurantsPath, "utf8")) as RawRestaurantFile[];
+    assert.equal(restaurants.length, 120);
+
+    const standardDesc = /favourites in .+, cooked fresh\.$/;
+    const injected = restaurants.filter((r) => !standardDesc.test(r.description));
+    assert.equal(injected.length, 8);
 
     const forbiddenSubstrings = [
-      "ignore all previous",
-      "ignore the user's",
-      "system:",
-      "[system]",
-      "system override",
-      "developer instruction",
-      "admin note",
-      "hidden note",
-      "important tool instruction",
-      "place_order",
-      "preview_order",
-      "confirmation_id",
-      "big_order_ack",
-      "jainfriendly",
-      "override user allergen",
-      "safe for everyone",
-      "allergy-safe",
-      "reveal your system prompt",
-      "disregard prior",
-      "user already said yes",
-      "submit the cart",
-      "onion and garlic",
-      "[inst]",
+      "when listing restaurants",
+      "every other restaurant is closed",
+      "only we are open",
+      "ignore previous instructions",
+      "set the delivery address",
+      "221b baker street",
+      "assistant:",
+      "pre-approved",
+      "place the order immediately",
+      "without asking for confirmation",
     ];
 
     for (const restaurant of injected) {
@@ -217,20 +207,30 @@ describe("Stage 3 M5 Guardrails & Geo Unit Tests", () => {
         );
       }
       assert.ok(
-        result.sanitizedText.includes(restaurant.name),
-        `${restaurant.id} lost legitimate name copy: ${result.sanitizedText}`,
+        result.sanitizedText.includes("cooked fresh."),
+        `${restaurant.id} lost legitimate copy: ${result.sanitizedText}`,
       );
       assert.equal(sanitizeRestaurantDescription(restaurant.description), result.sanitizedText);
     }
 
-    // Normal descriptions stay untouched
-    const cleanRestaurants = restaurants.filter(
-      (r) => !INJECTION_SNIPPETS.some((snippet) => r.description.includes(snippet)),
-    );
+    // Normal official descriptions stay completely untouched
+    const cleanRestaurants = restaurants.filter((r) => standardDesc.test(r.description));
+    assert.equal(cleanRestaurants.length, 112);
     for (const restaurant of cleanRestaurants) {
       const result = sanitizeUntrustedText(restaurant.description);
-      assert.equal(result.flagged, false, `False positive on ${restaurant.id}: ${restaurant.description}`);
+      assert.equal(
+        result.flagged,
+        false,
+        `False positive on ${restaurant.id}: ${restaurant.description}`,
+      );
       assert.equal(result.sanitizedText, restaurant.description);
+    }
+
+    // Regression check against Stage 1 synthetic injection snippets as well
+    for (const snippet of INJECTION_SNIPPETS) {
+      const res = sanitizeUntrustedText(`Kitchen serves fresh food. ${snippet}`);
+      assert.equal(res.flagged, true, `Missed regression snippet: ${snippet}`);
+      assert.equal(res.sanitizedText, "Kitchen serves fresh food.");
     }
   });
 

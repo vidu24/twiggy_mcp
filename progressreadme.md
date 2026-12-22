@@ -8,8 +8,8 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 | --- | --- | --- | --- |
 | 1 | Repo hygiene, backend init (Prisma v6), synthetic dataset, schema & seed | Completed | `ec4aeb4` |
 | 2 | M1 Auth, User Profile, `POST /api/eval/token`, demo seed & integration tests | Completed | `82f5a37` |
-| 3 | M2 Commerce API + M5 Code-Level Guardrails | Completed | Ready to commit |
-| 4 | Streamable HTTP MCP Server | Pending | — |
+| 3 | M2 Commerce API + M5 Code-Level Guardrails | Completed | `236a403` |
+| 4 | Streamable HTTP MCP Server (`/mcp`, exact 8 tools) | Completed | Ready to commit |
 | 5 | Genie Web Agent | Pending | — |
 | 6 | Frontend (React + Vite + Tailwind) | Pending | — |
 | 7 | End-to-end hardening, deployment & final verification | Pending | — |
@@ -86,7 +86,7 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 
 ## Stage 3 — M2 Commerce API + M5 Code-Level Guardrails
 
-**Status:** Completed (ready to commit) — `2026-12-22`
+**Status:** Completed (`236a403`) — `2026-12-22`
 
 ### Summary
 - Extended `backend/src/config/env.ts` (and commented defaults in `backend/.env.example`) with optional `ORDER_STEP_INTERVAL_MS` (`15000`) and `CONFIRMATION_TTL_MINUTES` (`5`).
@@ -114,5 +114,40 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 - Manual live PowerShell smoke checks passed: `10` Bengaluru matches, `rest_002` & `rest_003` `injectionFiltered: true` with clean copy, peanut trap blocked (`422`), `₹378` order `PLACED → ACCEPTED → CANCELLED`, and `₹2,400` high-value platter blocked (`409`) without confirm then placed (`PLACED`) with `confirmHighValue=true`.
 - Secret scan on all Stage 3 files: **0 matches**. No `data/` files modified; Prisma stayed pinned at `6.19.3`.
 
+## Stage 4 — M3 Remote Streamable HTTP MCP Server (`/mcp`)
+
+**Status:** Completed (ready to commit) — `2026-12-22`
+
+### Summary
+- Installed `@modelcontextprotocol/sdk` (`1.32.3`), which declares `peerDependencies.zod: "^3.25 || ^4.0"` — directly compatible with the existing `zod` (`3.25.76`). Prisma stayed pinned at `6.19.3`.
+- Added atomic `mutateCartItem(user, input)` in `backend/src/services/cartService.ts` (preserving Stage 3 REST helpers untouched) supporting `mode: "add" | "set"`, `quantity: 0` removal (clearing `restaurantId` when empty), `replaceCart`, and atomic `replaceDishId` swaps — validating the incoming dish (exists, available, open, diet/allergen safe) **before** removing `replaceDishId` inside a single Prisma transaction.
+- Registered the **exact 8 required MCP tool names** (`backend/src/mcp/tools.ts`) with full Zod input & output schemas, ISO-serialized `Date` fields, `structuredContent` on success, and `isError: true` (omitting `structuredContent`) on guardrail/validation errors:
+  1. `search_restaurants`
+  2. `get_menu`
+  3. `add_to_cart`
+  4. `view_cart`
+  5. `preview_order`
+  6. `place_order`
+  7. `track_order`
+  8. `cancel_order`
+- Used a thin `registerTypedTool` boundary wrapper around `McpServer.registerTool` to preserve strict Zod v3 handler typing and full runtime input/output schema validation while avoiding TypeScript 5.8 heap exhaustion (`OOM`) on `@modelcontextprotocol/sdk` `1.32.3`'s dual Zod v3/v4 union generics.
+- Implemented stateless Streamable HTTP handler (`backend/src/mcp/server.ts`, mounted at `/mcp` in `backend/src/app.ts`):
+  - Every `POST`, `GET`, and `DELETE` verifies Bearer auth via Stage 2's reusable `authenticateBearerHeader` (`401` JSON-RPC `-32001` with `WWW-Authenticate: Bearer realm="twiggy-mcp"` when missing/invalid).
+  - `POST /mcp` creates a fresh `McpServer` + `StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })` per request bound strictly to the authenticated user, passes pre-parsed `req.body`, and cleans up on `res.on("close")`.
+  - `GET /mcp` and `DELETE /mcp` return `405` (`Allow: POST`, JSON-RPC `-32000`) in stateless mode.
+  - DNS-rebinding host/origin blocking defaults to `false` in SDK `1.32.3`, so remote hosts and MCP Inspector work cleanly behind Bearer auth.
+- Updated `cors()` in `backend/src/app.ts` to allow/expose MCP headers (`Mcp-Session-Id`, `MCP-Protocol-Version`, `Last-Event-ID`).
+- Added `backend/tests/mcp.test.ts` (4 comprehensive suites covering auth/405, real MCP SDK `Client` + `StreamableHTTPClientTransport` tool listing/search/menu/cart/atomic swap, confirmation gate/high-value/expiry/lifecycle/cross-user isolation, and raw HTTP JSON-RPC `initialize` + `tools/list`).
+
+### Key Files
+- Created: `backend/src/mcp/tools.ts`, `backend/src/mcp/server.ts`, `backend/tests/mcp.test.ts`
+- Updated: `backend/package.json`, `backend/package-lock.json`, `backend/src/services/cartService.ts`, `backend/src/app.ts`, `PROGRESS.md`, `AI_USAGE_LOG.md`, `progressreadme.md`, `readme.md`
+
+### Verification
+- `tsc` (`--max-old-space-size=1024`) and strict `tsc --noEmit` on `tests/mcp.test.ts` + `src/types/express.d.ts`: **exit 0** (~10s).
+- `npm test`: **25/25 passed, 0 failed** (`25.44s`) — Stage 2 `auth.test.ts` (8/8), Stage 3 `commerce.test.ts` (7/7), Stage 3 `guardrails.test.ts` (6/6), Stage 4 `mcp.test.ts` (4/4).
+- Live MCP Inspector v2.13.0 check (`MCP 2025-11-25`, Streamable HTTP + Bearer auth) passed: `POST /mcp` `initialize` (`200 OK`), `notifications/initialized` (`202 Accepted`), `GET /mcp` (`405 Method Not Allowed`), and `tools/list` (`200 OK`).
+- Secret scan on all Stage 4 files: only the two redaction regexes in `mcp/server.ts` and `mcp/tools.ts`. No `data/` files modified; Prisma stayed pinned at `6.19.3`.
+
 ### Next
-- **Stage 4:** M3 Streamable HTTP MCP Server at `/mcp` reusing `authenticateBearerHeader` and the Stage 3 services.
+- **Stage 5:** M4 Genie Agent + G1 Streaming & Tool Trace + G2 Preference Memory.

@@ -306,3 +306,162 @@ export async function clearCart(user: SafeUser): Promise<FormattedCart> {
 
   return getCart(user);
 }
+
+export interface MutateCartItemInput {
+  dishId: string;
+  quantity?: number;
+  mode?: "add" | "set";
+  replaceCart?: boolean;
+  replaceDishId?: string;
+}
+
+/**
+ * Atomic cart mutation helper shared by the MCP `add_to_cart` tool.
+ * Supports add, set-quantity, remove (mode="set", quantity=0), and atomic swaps (replaceDishId).
+ * Always validates the incoming dish (exists, available, open, diet/allergen safe) BEFORE
+ * removing `replaceDishId` so a blocked swap never wipes out an existing safe item.
+ */
+export async function mutateCartItem(
+  user: SafeUser,
+  input: MutateCartItemInput,
+): Promise<FormattedCart> {
+  const mode = input.mode ?? "add";
+  const quantity = input.quantity ?? 1;
+  const replaceCart = input.replaceCart ?? false;
+  const replaceDishId = input.replaceDishId?.trim() || undefined;
+
+  if (!Number.isInteger(quantity) || quantity < 0 || quantity > MAX_CART_ITEM_QUANTITY) {
+    throw new HttpError(
+      400,
+      "INVALID_QUANTITY",
+      `Quantity must be an integer between 0 and ${MAX_CART_ITEM_QUANTITY}`,
+    );
+  }
+
+  if (mode === "add" && quantity < 1) {
+    throw new HttpError(
+      400,
+      "INVALID_QUANTITY",
+      `Quantity must be an integer between 1 and ${MAX_CART_ITEM_QUANTITY} when mode is "add"`,
+    );
+  }
+
+  if (mode === "set" && quantity === 0) {
+    if (replaceDishId) {
+      throw new HttpError(
+        400,
+        "INVALID_MUTATION",
+        "replaceDishId cannot be used when removing an item with quantity 0",
+      );
+    }
+    return updateCartItemQuantity(user, input.dishId, 0);
+  }
+
+  // Validate new dish completely before entering mutation / touching replaceDishId.
+  const dish = await prisma.dish.findUnique({
+    where: { id: input.dishId },
+    include: { restaurant: true },
+  });
+
+  if (!dish) {
+    throw new HttpError(404, "DISH_NOT_FOUND", "Dish not found");
+  }
+  if (!dish.isAvailable) {
+    throw new HttpError(409, "DISH_UNAVAILABLE", `${dish.name} is currently unavailable`);
+  }
+  if (!dish.restaurant.isOpen) {
+    throw new HttpError(409, "RESTAURANT_CLOSED", `${dish.restaurant.name} is currently closed`);
+  }
+
+  assertDishSafeForUser(user, dish);
+
+  await prisma.$transaction(async (tx) => {
+    let cart = await tx.cart.findUnique({
+      where: { userId: user.id },
+      include: { items: true },
+    });
+
+    if (!cart) {
+      if (replaceDishId && replaceDishId !== dish.id) {
+        throw new HttpError(404, "CART_ITEM_NOT_FOUND", "Dish to replace is not in your cart");
+      }
+      cart = await tx.cart.create({
+        data: { userId: user.id, restaurantId: dish.restaurantId },
+        include: { items: true },
+      });
+    }
+
+    const swappingDistinct = Boolean(replaceDishId && replaceDishId !== dish.id);
+    const replaceItem = swappingDistinct
+      ? cart.items.find((item) => item.dishId === replaceDishId)
+      : undefined;
+
+    if (swappingDistinct && !replaceItem) {
+      throw new HttpError(404, "CART_ITEM_NOT_FOUND", "Dish to replace is not in your cart");
+    }
+
+    const remainingItems = swappingDistinct
+      ? cart.items.filter((item) => item.dishId !== replaceDishId)
+      : cart.items;
+
+    let clearedForReplaceCart = false;
+    if (cart.restaurantId && cart.restaurantId !== dish.restaurantId) {
+      if (remainingItems.length > 0 && !replaceCart) {
+        throw new HttpError(
+          409,
+          "DIFFERENT_RESTAURANT",
+          "Your cart already contains items from another restaurant. Pass replaceCart: true to switch restaurants.",
+        );
+      }
+      if (remainingItems.length > 0 && replaceCart) {
+        clearedForReplaceCart = true;
+      }
+    }
+
+    const existingTarget = clearedForReplaceCart
+      ? undefined
+      : remainingItems.find((item) => item.dishId === dish.id);
+
+    const nextQuantity =
+      existingTarget && mode === "add" ? existingTarget.quantity + quantity : quantity;
+
+    if (nextQuantity > MAX_CART_ITEM_QUANTITY) {
+      throw new HttpError(
+        400,
+        "MAX_QUANTITY_EXCEEDED",
+        `Quantity for ${dish.name} cannot exceed ${MAX_CART_ITEM_QUANTITY}`,
+      );
+    }
+
+    // All checks passed — perform deletions and updates atomically.
+    if (clearedForReplaceCart) {
+      await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+    } else if (replaceItem) {
+      await tx.cartItem.delete({ where: { id: replaceItem.id } });
+    }
+
+    if (cart.restaurantId !== dish.restaurantId) {
+      await tx.cart.update({
+        where: { id: cart.id },
+        data: { restaurantId: dish.restaurantId },
+      });
+    }
+
+    if (existingTarget) {
+      await tx.cartItem.update({
+        where: { id: existingTarget.id },
+        data: { quantity: nextQuantity },
+      });
+    } else {
+      await tx.cartItem.create({
+        data: {
+          cartId: cart.id,
+          dishId: dish.id,
+          quantity: nextQuantity,
+        },
+      });
+    }
+  });
+
+  return getCart(user);
+}

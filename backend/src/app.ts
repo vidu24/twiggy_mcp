@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import cors from "cors";
 import express, { type ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
+import { mcpRouter } from "./mcp/server";
 import { authRoutes } from "./routes/authRoutes";
 import { commerceRoutes } from "./routes/commerceRoutes";
 import { evalRoutes } from "./routes/evalRoutes";
@@ -9,7 +10,18 @@ import { HttpError } from "./utils/auth";
 
 export const app = express();
 
-app.use(cors());
+app.use(
+  cors({
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "Mcp-Session-Id",
+      "MCP-Protocol-Version",
+      "Last-Event-ID",
+    ],
+    exposedHeaders: ["Mcp-Session-Id", "MCP-Protocol-Version"],
+  }),
+);
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (_req, res) => {
@@ -22,6 +34,7 @@ app.get("/health", (_req, res) => {
 app.use(authRoutes);
 app.use(commerceRoutes);
 app.use(evalRoutes);
+app.use("/mcp", mcpRouter);
 
 app.use((_req, res) => {
   res.status(404).json({

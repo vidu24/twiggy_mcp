@@ -6,12 +6,13 @@ The app code lives inside `twiggy_mcp/twiggy_mcp` (the git repo root). Official 
 
 > See [progressreadme.md](progressreadme.md) for the full stage-by-stage summary, [PROGRESS.md](PROGRESS.md) for the quick handoff, and [AI_USAGE_LOG.md](AI_USAGE_LOG.md) for AI usage tracking.
 
-## Current Status (through Stage 3)
+## Current Status (through Stage 4)
 
 - **Stage 1 (Done — `ec4aeb4`):** Repo hygiene (`.gitignore`, `backend/.env.example`), Express + TypeScript + **Prisma v6 (`6.19.3`)** scaffold, PostgreSQL schema pushed to Neon, deterministic synthetic dataset (`120` restaurants, `24` closed, `10` prompt-injected, `3,000` dishes, `40` intents), and idempotent seed script.
 - **Stage 2 (Done — `82f5a37`):** Auth (`bcryptjs` v3 + `HS256` JWT), reusable Bearer auth middleware (`authenticateBearerHeader`), user profile endpoints, unauthenticated `POST /api/eval/token` contract, demo user seed, and 8/8 passing integration tests.
-- **Stage 3 (Done — ready to commit):** M2 Commerce API (`/api/restaurants`, `/api/cart`, `/api/orders`), M5 code-level guardrails (diet/allergen compliance + synonym matching, `> ₹2,000` confirmation, layered read-time prompt-injection sanitizer), geo/ETA helper, restart-safe order lifecycle & atomic confirmation consumption, and 21/21 passing tests.
-- **Not yet built:** Streamable HTTP MCP server at `/mcp` (Stage 4), Genie agent (Stage 5), React frontend (Stage 6).
+- **Stage 3 (Done — `236a403`):** M2 Commerce API (`/api/restaurants`, `/api/cart`, `/api/orders`), M5 code-level guardrails (diet/allergen compliance + synonym matching, `> ₹2,000` confirmation, layered read-time prompt-injection sanitizer), geo/ETA helper, restart-safe order lifecycle & atomic confirmation consumption.
+- **Stage 4 (Done — ready to commit):** M3 stateless Streamable HTTP MCP server at `/mcp` (`@modelcontextprotocol/sdk` `1.32.3`), exposing the **exact 8 typed tools**, reusing `authenticateBearerHeader` and Stage 3 services, atomic `mutateCartItem` swap helper, and **25/25 passing tests** (including real MCP SDK client + raw HTTP JSON-RPC).
+- **Not yet built:** Genie agent + streaming/memory (Stage 5), React frontend (Stage 6).
 
 ## Layout
 
@@ -29,6 +30,7 @@ backend/                  Express + TypeScript + Prisma 6 API
     index.ts              Env validation & server startup
     config/               env.ts (Zod), db.ts (Prisma singleton)
     guardrails/           dietAllergen.ts, budget.ts, sanitizer.ts
+    mcp/                  server.ts (stateless /mcp), tools.ts (8 typed tools)
     middleware/auth.ts    authenticateBearerHeader, requireAuth & optionalAuth
     routes/               authRoutes.ts, commerceRoutes.ts, evalRoutes.ts
     services/             authService.ts, restaurantService.ts, cartService.ts, orderService.ts
@@ -38,6 +40,7 @@ backend/                  Express + TypeScript + Prisma 6 API
     auth.test.ts          Stage 2 integration tests (8 tests)
     commerce.test.ts      Stage 3 integration tests (7 tests)
     guardrails.test.ts    Stage 3 guardrail & geo unit tests (6 tests)
+    mcp.test.ts           Stage 4 MCP SDK + raw HTTP tests (4 tests)
 data/                     restaurants, dishes, intents (JSON + CSV)
 frontend/                 Placeholder until Stage 6
 progressreadme.md         Full cumulative summary per stage
@@ -114,6 +117,34 @@ curl.exe -s http://localhost:4000/health
 curl.exe -s -X POST http://localhost:4000/api/eval/token -H "Content-Type: application/json" -d '{\"diet\":\"jain\",\"allergens\":[\"Peanuts\",\"Dairy\"],\"city\":\"Bengaluru\",\"budget\":500}'
 ```
 
+## Remote MCP Server (`/mcp`)
+
+Stateless Streamable HTTP endpoint authenticated with the same `Authorization: Bearer <TOKEN>` JWT used by the REST API (`GET`/`DELETE` return `405` in stateless mode; missing/invalid Bearer token returns `401`).
+
+- **Local URL:** `http://localhost:4000/mcp`
+- **Exposed tools (exact 8):** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`
+
+### Get a test Bearer token
+
+```powershell
+curl.exe -s -X POST http://localhost:4000/api/eval/token -H "Content-Type: application/json" -d '{\"diet\":\"veg\",\"allergens\":[\"Peanuts\"],\"city\":\"Bengaluru\",\"budget\":500}'
+```
+
+Copy the `token` field from the JSON response.
+
+### Test in MCP Inspector
+
+1. Start the backend (`npm run dev` inside `backend/`).
+2. In another terminal, launch MCP Inspector:
+   ```powershell
+   npx @modelcontextprotocol/inspector
+   ```
+3. In the Inspector UI:
+   - **Transport Type:** `Streamable HTTP`
+   - **URL:** `http://localhost:4000/mcp`
+   - **Headers / Authentication:** add header `Authorization` with value `Bearer <TOKEN>`
+   - Click **Connect**, then open **Tools → List Tools** to confirm exactly the 8 tools above appear, and run `search_restaurants` / `get_menu` / `add_to_cart` / `view_cart` / `preview_order` / `place_order` / `track_order` / `cancel_order`.
+
 ## Next
 
-**Stage 4:** M3 Streamable HTTP MCP Server at `/mcp` reusing `authenticateBearerHeader` and the Stage 3 commerce services.
+**Stage 5:** M4 Genie Agent + G1 Streaming & Tool Trace + G2 Preference Memory.

@@ -28,29 +28,33 @@ export function SessionSidebar({
   onDeleteSession,
 }: SessionSidebarProps) {
   return (
-    <div className="flex h-full flex-col bg-white">
-      <div className="border-b border-stone-200 p-3">
+    <div className="flex h-full flex-col bg-[#1A0F14] text-[#FFF4E6]">
+      <div className="border-b border-[#3A2630] p-3">
         <button
           type="button"
           onClick={onNewChat}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 px-3 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-orange-700"
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FF5A1F] px-3 py-2.5 text-xs font-bold text-[#1F1218] shadow-lg shadow-[#FF5A1F]/20 transition hover:bg-[#ff6d38] active:scale-[0.99]"
         >
           <MessageSquarePlus className="h-4 w-4" />
-          New Chat
+          New chat
         </button>
       </div>
 
-      <div className="scroll-pane flex-1 overflow-y-auto p-2">
-        <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-          Sessions
+      <div className="scroll-pane flex-1 overflow-y-auto p-2.5">
+        <div className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#FFB23F]/75">
+          Recent chats
         </div>
 
         {loading && sessions.length === 0 ? (
-          <div className="px-2 py-4 text-center text-xs text-stone-400">Loading chats...</div>
+          <div className="space-y-2 px-1">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="skeleton-dark h-12 rounded-xl" />
+            ))}
+          </div>
         ) : sessions.length === 0 ? (
-          <div className="flex flex-col items-center gap-1.5 px-3 py-8 text-center text-xs text-stone-400">
-            <MessagesSquare className="h-5 w-5 text-stone-300" />
-            <span>Your conversations appear here</span>
+          <div className="flex flex-col items-center gap-2 px-3 py-10 text-center text-xs text-[#FFF4E6]/45">
+            <MessagesSquare className="h-5 w-5 text-[#FFB23F]/40" />
+            <span>Your Genie conversations will appear here</span>
           </div>
         ) : (
           <ul className="space-y-1">
@@ -61,21 +65,21 @@ export function SessionSidebar({
                   <button
                     type="button"
                     onClick={() => onSelectSession(session.id)}
-                    className={`w-full rounded-xl px-2.5 py-2 pr-8 text-left transition ${
+                    className={`w-full rounded-xl px-3 py-2.5 pr-8 text-left transition ${
                       active
-                        ? "bg-orange-50 text-orange-950 ring-1 ring-orange-200"
-                        : "text-stone-700 hover:bg-stone-100"
+                        ? "bg-[#3A2630] text-[#FFF4E6] ring-1 ring-[#FFB23F]/40"
+                        : "text-[#FFF4E6]/75 hover:bg-[#2A1922] hover:text-[#FFF4E6]"
                     }`}
                   >
                     <div className="truncate text-xs font-semibold">{session.title}</div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-stone-400">
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#FFF4E6]/45">
                       <span>{formatShortTime(session.updatedAt)}</span>
                       <span>·</span>
                       <span>{session._count.messages} msgs</span>
                       {session.pendingConfirmationId && (
                         <>
                           <span>·</span>
-                          <span className="font-semibold text-amber-600">awaiting yes</span>
+                          <span className="font-semibold text-[#FFB23F]">confirm</span>
                         </>
                       )}
                     </div>
@@ -83,12 +87,12 @@ export function SessionSidebar({
                   <button
                     type="button"
                     title="Delete session"
-                    aria-label="Delete session"
+                    aria-label={`Delete ${session.title}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onDeleteSession(session.id);
                     }}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-stone-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#FFF4E6]/40 opacity-0 transition hover:bg-rose-500/20 hover:text-rose-200 focus:opacity-100 group-hover:opacity-100"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

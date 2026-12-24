@@ -133,6 +133,19 @@ export function useAuth() {
     return res.user;
   }, []);
 
+  const loginWithGoogle = useCallback(async (idToken: string): Promise<SafeUser> => {
+    const res = await apiFetch<AuthResponse & { isNewUser?: boolean }>("/api/auth/google", {
+      method: "POST",
+      body: { idToken },
+      skipUnauthorizedRedirect: true,
+    });
+    writeStoredToken(res.token);
+    setToken(res.token);
+    setUser(res.user);
+    setAuthNotice(null);
+    return res.user;
+  }, []);
+
   const refreshProfile = useCallback(async (): Promise<SafeUser | null> => {
     if (!token) return null;
     const res = await apiFetch<{ user: SafeUser }>("/api/profile", { token });
@@ -166,6 +179,7 @@ export function useAuth() {
     clearAuthNotice,
     login,
     signup,
+    loginWithGoogle,
     updateProfile,
     refreshProfile,
     logout,

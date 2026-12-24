@@ -13,6 +13,7 @@ const chatBodySchema = z
   .object({
     message: z.string().trim().min(1).max(2000),
     sessionId: z.string().uuid().optional(),
+    paymentMethod: z.enum(["UPI", "CARD", "COD"]).optional(),
   })
   .strict();
 
@@ -77,6 +78,7 @@ router.post(
         authHeader,
         sessionId: session.id,
         message: input.message,
+        paymentMethod: input.paymentMethod,
         llmClient,
         emit: (event, data) => {
           if (!clientClosed) {

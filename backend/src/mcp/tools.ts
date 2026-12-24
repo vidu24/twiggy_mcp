@@ -29,8 +29,12 @@ const orderStatusSchema = z.enum([
   "CANCELLED",
 ]);
 
+const paymentMethodSchema = z.enum(["UPI", "CARD", "COD"]);
+const paymentStatusSchema = z.enum(["PENDING", "PAID"]);
+
 const matchingDishOutputSchema = z.object({
   dishId: z.string(),
+  restaurantId: z.string().optional(),
   name: z.string(),
   description: z.string(),
   price: z.number(),
@@ -40,6 +44,7 @@ const matchingDishOutputSchema = z.object({
   allergens: z.array(z.string()),
   prepTimeMins: z.number(),
   injectionFiltered: z.boolean(),
+  eligibleForUser: z.boolean().optional(),
 });
 
 const restaurantSummaryOutputSchema = z.object({
@@ -153,6 +158,9 @@ const formattedOrderOutputShape = {
   etaMinutes: z.number(),
   deliveryAddress: z.string(),
   confirmationId: z.string(),
+  paymentMethod: paymentMethodSchema,
+  paymentStatus: paymentStatusSchema,
+  paymentRef: z.string().nullable(),
   items: z.array(orderItemOutputSchema),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -406,10 +414,11 @@ export function createTwiggyMcpServer(user: SafeUser): McpServer {
     "place_order",
     {
       description:
-        "Place an order using a valid, unexpired, unused confirmationId owned by the authenticated user from preview_order. Orders above ₹2,000 require confirmHighValue=true.",
+        "Place an order using a valid, unexpired, unused confirmationId owned by the authenticated user from preview_order. Orders above ₹2,000 require confirmHighValue=true. paymentMethod is optional and defaults to COD (UPI/CARD record a simulated demo PAID status).",
       inputSchema: {
         confirmationId: z.string().trim().min(1).max(100),
         confirmHighValue: z.boolean().default(false),
+        paymentMethod: paymentMethodSchema.optional(),
       },
       outputSchema: formattedOrderOutputShape,
     },
@@ -418,6 +427,7 @@ export function createTwiggyMcpServer(user: SafeUser): McpServer {
         const order = await placeOrder(user, {
           confirmationId: args.confirmationId,
           confirmHighValue: args.confirmHighValue,
+          paymentMethod: args.paymentMethod,
         });
         return { ...serializeOrder(order) };
       }),

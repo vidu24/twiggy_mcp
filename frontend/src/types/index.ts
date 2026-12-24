@@ -1,5 +1,7 @@
 export type Diet = "veg" | "jain" | "eggetarian" | "nonveg";
 export type SpiceLevel = "mild" | "medium" | "spicy" | "extra_spicy";
+export type PaymentMethod = "UPI" | "CARD" | "COD";
+export type PaymentStatus = "PENDING" | "PAID";
 export type OrderStatus =
   | "PLACED"
   | "ACCEPTED"
@@ -56,6 +58,7 @@ export interface BudgetStatus {
 
 export interface MatchingDish {
   dishId: string;
+  restaurantId?: string;
   name: string;
   description: string;
   price: number;
@@ -65,6 +68,7 @@ export interface MatchingDish {
   allergens: string[];
   prepTimeMins: number;
   injectionFiltered: boolean;
+  eligibleForUser?: boolean;
 }
 
 export interface RestaurantSummary {
@@ -166,6 +170,9 @@ export interface Order {
   etaMinutes: number;
   deliveryAddress: string;
   confirmationId: string;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  paymentRef?: string | null;
   items: OrderItem[];
   createdAt: string;
   updatedAt: string;

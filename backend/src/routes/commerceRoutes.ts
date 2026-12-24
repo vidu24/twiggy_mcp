@@ -88,6 +88,7 @@ const placeOrderSchema = z
   .object({
     confirmationId: z.string().trim().min(1).max(100),
     confirmHighValue: z.boolean().default(false),
+    paymentMethod: z.enum(["UPI", "CARD", "COD"]).optional(),
   })
   .strict();
 

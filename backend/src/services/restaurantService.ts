@@ -33,6 +33,7 @@ export interface MenuFilters {
 
 export interface SanitizedMatchingDish {
   dishId: string;
+  restaurantId: string;
   name: string;
   description: string;
   price: number;
@@ -42,6 +43,7 @@ export interface SanitizedMatchingDish {
   allergens: string[];
   prepTimeMins: number;
   injectionFiltered: boolean;
+  eligibleForUser?: boolean;
 }
 
 export interface SanitizedRestaurantSummary {
@@ -122,10 +124,11 @@ export function sanitizeRestaurantFields(
   };
 }
 
-function toMatchingDish(dish: Dish): SanitizedMatchingDish {
+function toMatchingDish(dish: Dish, hasUser: boolean): SanitizedMatchingDish {
   const sanitized = sanitizeUntrustedText(dish.description);
   return {
     dishId: dish.id,
+    restaurantId: dish.restaurantId,
     name: dish.name,
     description: sanitized.sanitizedText,
     price: dish.price,
@@ -135,6 +138,7 @@ function toMatchingDish(dish: Dish): SanitizedMatchingDish {
     allergens: dish.allergens,
     prepTimeMins: dish.prepTimeMins,
     injectionFiltered: sanitized.flagged,
+    ...(hasUser ? { eligibleForUser: true } : {}),
   };
 }
 
@@ -320,10 +324,10 @@ export async function searchRestaurants(
               ...eligibleDishes.filter((d) => !d.name.toLowerCase().includes(queryLower)),
             ]
           : eligibleDishes;
-        summary.matchingDishes = prioritized.slice(0, 5).map(toMatchingDish);
+        summary.matchingDishes = prioritized.slice(0, 5).map((d) => toMatchingDish(d, Boolean(user)));
       }
     } else if (dishFiltersActive) {
-      summary.matchingDishes = eligibleDishes.slice(0, 5).map(toMatchingDish);
+      summary.matchingDishes = eligibleDishes.slice(0, 5).map((d) => toMatchingDish(d, Boolean(user)));
     }
 
     matched.push(summary);

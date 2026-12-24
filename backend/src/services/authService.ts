@@ -1,6 +1,8 @@
 import crypto from "crypto";
 import type { Diet, Prisma } from "@prisma/client";
+import { OAuth2Client } from "google-auth-library";
 import { prisma } from "../config/db";
+import { env } from "../config/env";
 import {
   hashPassword,
   HttpError,
@@ -104,6 +106,88 @@ export async function login(input: LoginInput): Promise<AuthResult> {
 
   const { passwordHash: _passwordHash, ...user } = record;
   return { token: signAccessToken(user.id), user };
+}
+
+export async function loginWithGoogle(
+  idToken: string,
+): Promise<AuthResult & { isNewUser: boolean }> {
+  const clientId = env.GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    throw new HttpError(
+      503,
+      "GOOGLE_AUTH_NOT_CONFIGURED",
+      "Google sign-in is not configured on the backend",
+    );
+  }
+
+  let payload;
+  try {
+    const client = new OAuth2Client(clientId);
+    const ticket = await client.verifyIdToken({
+      idToken,
+      audience: clientId,
+    });
+    payload = ticket.getPayload();
+  } catch {
+    throw new HttpError(401, "INVALID_GOOGLE_TOKEN", "Invalid or expired Google ID token");
+  }
+
+  if (!payload || payload.email_verified !== true || !payload.sub || !payload.email) {
+    throw new HttpError(
+      401,
+      "INVALID_GOOGLE_TOKEN",
+      "Google account must have a verified email address",
+    );
+  }
+
+  const googleSub = payload.sub;
+  const email = normalizeEmail(payload.email);
+
+  const bySub = await prisma.user.findUnique({
+    where: { googleSub },
+    select: SAFE_USER_SELECT,
+  });
+  if (bySub) {
+    return { token: signAccessToken(bySub.id), user: bySub, isNewUser: false };
+  }
+
+  const byEmail = await prisma.user.findUnique({
+    where: { email },
+    select: SAFE_USER_SELECT,
+  });
+  if (byEmail) {
+    const linked = await prisma.user.update({
+      where: { id: byEmail.id },
+      data: { googleSub },
+      select: SAFE_USER_SELECT,
+    });
+    return { token: signAccessToken(linked.id), user: linked, isNewUser: false };
+  }
+
+  const randomPassword = crypto.randomBytes(24).toString("hex");
+  const passwordHash = await hashPassword(randomPassword);
+  const displayName =
+    typeof payload.name === "string" && payload.name.trim()
+      ? payload.name.trim().slice(0, 120)
+      : email.split("@")[0] ?? "Twiggy User";
+
+  const created = await prisma.user.create({
+    data: {
+      email,
+      googleSub,
+      passwordHash,
+      name: displayName,
+      city: "Bengaluru",
+      address: "Update in Location switcher",
+      diet: "veg",
+      allergens: [],
+      budget: 500,
+      isEvalUser: false,
+    },
+    select: SAFE_USER_SELECT,
+  });
+
+  return { token: signAccessToken(created.id), user: created, isNewUser: true };
 }
 
 export async function getProfile(userId: string): Promise<SafeUser> {

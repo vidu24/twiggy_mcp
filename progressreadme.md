@@ -12,7 +12,9 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 | 4 | Streamable HTTP MCP Server (`/mcp`, exact 8 tools) | Completed | `16759da` |
 | 5 | Genie Web Agent (`@google/genai`), G1 SSE, G2 Memory, G3 Order SSE | Completed | `04c58e3` |
 | 6 | Frontend (React 19 + Vite 6 + Tailwind v4 + TypeScript) | Completed | `b00d422` |
-| 6.25 | Official `twiggy_genie_v1` dataset audit, seed mappers, sanitizer & dynamic tests | Completed | Ready to commit |
+| 6.25 | Official `twiggy_genie_v1` dataset audit, seed mappers, sanitizer & dynamic tests | Completed | `fa53954` |
+| 6.5 | Session isolation, Location switcher, Profile view/edit, `"do it"` confirmations, simulated payments & optional Google auth | Completed | Ready to commit |
+| 6.75 | Twiggy Genie 2.0 UI/UX Redesign (brand system, 9 editorial food photos, all 8 screens) | Completed | Ready to commit |
 | 7 | End-to-end hardening, deployment & final verification | Pending | — |
 
 ---
@@ -213,7 +215,7 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 
 ## Stage 6.25 — Official Dataset Integration & Audit (`twiggy_genie_v1`)
 
-**Status:** Completed (ready to commit) — `2026-12-22`
+**Status:** Completed (`fa53954`) — `2026-12-22`
 
 ### Summary
 - Audited the official `twiggy_genie_v1` dataset located in `data/twiggy_genie_v1/` (`README.md`, `restaurants.json`/`.csv`, `dishes.json`/`.csv`, `intents.json`) without modifying `data/`, root `readme.md`, or `frontend/`:
@@ -242,5 +244,62 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 - `npm test`: **35/35 passed, 0 failed** (`31.34s`) across all 6 suites (`auth` 8, `commerce` 7, `guardrails` 6, `mcp` 4, `confirmationGate` 2, `agent` 8).
 - Secret scan: **0** leaked secrets or DB URLs (`seed.ts:84` is the `postgresql://***` redaction regex itself); `backend/.env` and `frontend/.env` remain ignored; `data/`, `readme.md`, and `frontend/` are untouched.
 
+## Stage 6.5 — Targeted UX, Confirmation, Simulated Payment & Google Auth Fix Pass
+
+**Status:** Completed (ready to commit) — `2026-12-23`
+
+### Summary
+- **Point 1 (Session isolation & account-switch safety):** Confirmed every `ChatSession`/`ChatMessage` query in `chatRoutes.ts` and `genie.ts` scopes by `userId`. Added `tokenRef` stale-response guards and token-change stream aborts in `useCart`, `useOrders`, and `useChatStream`, remounted `AuthenticatedWorkspace` keyed by `${auth.user.id}:${auth.token}` in `App.tsx`, and added bidirectional User A / User B session-list isolation assertions in `backend/tests/agent.test.ts`.
+- **Point 2 (Top-bar Location Switcher):** Added `frontend/src/utils/cities.ts` (exact 6 `CITY_CENTERS` matching `backend/src/utils/geo.ts` + haversine nearest-city helper). Replaced the static city pill in `Navbar.tsx` with an interactive popover supporting all 6 official cities, optional street address, optional `navigator.geolocation` nearest-city detection, and `PATCH /api/profile`. Updated `BrowsePanel.tsx` to clear stale city results immediately and show `Restaurants in {user.city}`, and `LiveCartPanel.tsx` to show a non-blocking cross-city amber banner. Kept Navbar compact (`whitespace-nowrap`, `shrink-0`) so `Log out` never clips.
+- **Point 3 (Profile Modal View -> Edit split):** Updated `ProfileModal.tsx` to open in read-only **View Mode** (name, email, diet badge, allergens, default budget, read-only city/address with top-bar switcher note, `Close` / `Edit my profile`). Edit Mode edits ONLY permanent preferences (`name`, `diet`, `allergens`, `budget`), saves via `PATCH /api/profile`, returns to View Mode, and shows `"Profile updated"`.
+- **Point 4 (Tool efficiency & step-limit preview fallback):** Added `restaurantId` and `eligibleForUser` to `matchingDishes` in `restaurantService.ts` (+ optional MCP `matchingDishOutputSchema` fields in `tools.ts`). Added concise Tool Efficiency Rules in `prompts.ts`. Added deterministic preview fallback in `genie.ts` when `AGENT_MAX_STEPS` is reached after `preview_order` succeeded on that turn.
+- **Point 5 (Natural confirmations + history-slice bugfix):** Broadened `confirmationGate.ts` for `"do it"`, `"then do it"`, `"go ahead"`, `"ok order it"`, `"haan kar do"`, `"thik hai order kar do"`, `"sounds good, order it"`, `"lock it in"`, payment suffixes, and harmless trailing emojis while strictly blocking negations, edits, hedges, `"do it later"`, `"make it two"`, and questions. Updated `prompts.ts` to stop forcing literal `"yes"` and direct Genie to call `place_order` immediately when a pending preview exists. During live verification, caught and fixed `formatHistoryMessage` in `genie.ts` slicing `.slice(0, 6)` (which dropped Turn 1's 7th `preview_order` call!) — updated to `.slice(-8)`, included `confirmationId` in `preview_order` traces, and added a confirmation-turn context cue.
+- **Point 6 (Backward-compatible simulated payments):** Added additive `PaymentMethod` (`UPI`, `CARD`, `COD`), `PaymentStatus` (`PENDING`, `PAID`), and `Order.{paymentMethod, paymentStatus, paymentRef}` in `schema.prisma` (Prisma `6.19.3`). Defaulted headless `placeOrder` calls to `COD` / `PENDING` / `null`; `UPI`/`CARD` simulate `PAID` with `MOCK-{METHOD}-{HEX}` ref. Added optional `paymentMethod` on `POST /api/orders`, `POST /api/chat`, and MCP `place_order` (exact same 8 tool names). Added compact simulated payment selector (`UPI (Demo)`, `Card (Demo)`, `Cash on Delivery`) on preview cards in `MessageBubble.tsx`, payment badge in `OrderStatusTracker.tsx`, and renamed `Advance Step` → `Advance Demo Step`.
+- **Point 7 (Optional Google Sign-In):** Installed `google-auth-library` in `backend/`, added nullable `@unique` `User.googleSub` in `schema.prisma`, optional `GOOGLE_CLIENT_ID` in `env.ts` & `.env.example`, `loginWithGoogle(idToken)` in `authService.ts`, and `POST /api/auth/google` in `authRoutes.ts` (`503` when unset, `401` on invalid/unverified token). Added `VITE_GOOGLE_CLIENT_ID` in `frontend/.env.example`/`vite-env.d.ts`, `loginWithGoogle` in `useAuth.ts`, and conditional GIS button in `AuthScreen.tsx` (using `replaceChildren()` — zero `innerHTML`).
+
+### Key Files
+- Created: `backend/tests/stage65.test.ts`, `frontend/src/utils/cities.ts`
+- Updated (backend): `backend/package.json`, `backend/package-lock.json`, `backend/prisma/schema.prisma`, `backend/.env.example`, `backend/src/config/env.ts`, `backend/src/services/{restaurantService,orderService,authService}.ts`, `backend/src/routes/{commerceRoutes,chatRoutes,authRoutes}.ts`, `backend/src/mcp/tools.ts`, `backend/src/agent/{confirmationGate,prompts,genie}.ts`, `backend/tests/agent.test.ts`
+- Updated (frontend): `frontend/.env.example`, `frontend/src/vite-env.d.ts`, `frontend/src/types/index.ts`, `frontend/src/hooks/{useAuth,useCart,useOrders,useChatStream}.ts`, `frontend/src/App.tsx`, `frontend/src/components/layout/Navbar.tsx`, `frontend/src/components/browse/BrowsePanel.tsx`, `frontend/src/components/cart/{LiveCartPanel,OrderStatusTracker}.tsx`, `frontend/src/components/chat/{MessageBubble,ChatWindow}.tsx`, `frontend/src/components/auth/{ProfileModal,AuthScreen}.tsx`
+- Protected files untouched: `data/*`, `backend/src/guardrails/*`, `backend/src/mcp/server.ts`, `backend/src/routes/evalRoutes.ts`, `backend/prisma/{seed,seedDemoUsers,generateDataset}.ts`, `backend/tests/{auth,guardrails,commerce,mcp}.test.ts`, `frontend/src/components/chat/{SafeText,ToolCallTrace}.tsx`, `frontend/src/services/sse.ts`.
+
+### Verification
+- `npx prisma db push --accept-data-loss` (standard warning for new nullable `@unique` `User.googleSub`): synced in `1.89s`, Prisma Client `6.19.3` regenerated, **`{ users: 10, restaurants: 120, dishes: 3000 }`** preserved.
+- `frontend` `npm run build` (`tsc --noEmit && vite build`): **exit 0** (`dist/assets/index-BW1STpYx.js` `333.12 kB` / `96.32 kB` gzip).
+- `backend` `tsc` + strict `tsc --noEmit` on `tests/agent.test.ts` + `tests/stage65.test.ts`: **exit 0**.
+- `backend` `npm test`: **37/37 passed, 0 failed** (`32.20s`) across all 7 suites.
+- Live 2-turn `"do it"` check on official dataset (`gemini-3.5-flash-lite`):
+  - Turn 1: `search_restaurants → get_menu → search_restaurants → search_restaurants → add_to_cart → preview_order` (`6` calls, no step-limit cutoff, `42,568` tok, `28.8s`) → clean preview (`Urban Junction 109`, `1x Chicken Kathi Roll (Regular)`, `₹92`, `~36m`).
+  - Turn 2 (`"do it"`): **`place_order(ok=true)` directly** (`1` call, `5,670` tok, `13.5s`) → placed `₹92 (COD)`.
+- Safety check: **0** protected files modified, **0** leaked secrets/DB URLs, **0** `innerHTML`/`dangerouslySetInnerHTML`/`EventSource` in frontend, both `.env` files ignored.
+
+## Stage 6.75 — Twiggy Genie 2.0 Complete UI/UX Redesign
+
+**Status:** Completed (ready to commit) — `2026-12-24`
+
+### Summary
+- Redesigned the entire `frontend/` following the **Twiggy Genie — Redesigned App Screens** PDF deck while keeping **zero backend/API/database changes** and preserving every real API integration, guardrail, and Stage 6.5 feature:
+  - **Design system:** Ember (`#FF5A1F`), Saffron (`#FFB23F`), Cream (`#FFF4E6`), Aubergine (`#3A2630`), Deep Plum (`#1F1218`), and Leaf (`#7BE0A0`) tokens with `DM Serif Display` display headings, `DM Sans` body typography, `JetBrains Mono` tool trace monospace, smooth micro-interactions (`fade-up`, `float-gentle`, `badge-pulse`, `prefers-reduced-motion`), and skeleton shimmer loaders.
+  - **Curated local photography (0 external image failures):** Generated and bundled 9 moody editorial food photographs in `frontend/public/images/` (`hero-dosa.jpg`, `dish-biryani.jpg`, `dish-north-indian.jpg`, `dish-chinese.jpg`, `dish-street-food.jpg`, `dish-healthy.jpg`, `dish-desserts.jpg`, `dish-seafood.jpg`, `dish-coffee.jpg`) mapped deterministically via `frontend/src/utils/foodImages.ts`, plus a bespoke inline SVG brass-lamp `GenieEmblem.tsx` (0 mascot 404s).
+  - **All 8 redesigned screens wired to real APIs:**
+    1. **Login** (`AuthScreen.tsx`): immersive food hero, deep plum auth card, Ember CTA, conditional GIS Google Sign-In (`replaceChildren()`), and 2 one-click demo accounts.
+    2. **Signup** (`AuthScreen.tsx`): animated 2-step wizard (*"Tell Genie what you love."*) with Saffron progress bar, 6 city pills, diet selector, allergen chips + custom input, and live Saffron budget slider (`₹100–₹2,500`).
+    3. **AI Genie** (`ChatWindow.tsx`, `MessageBubble.tsx`, `SessionSidebar.tsx`): deep plum editorial workspace, collapsible sessions rail, quick follow-up chips, G2 *"Order again"* card, live food recommendation cards extracted directly from `/mcp` tool results with `+ Add`, dark-mode `SafeText` & `ToolCallTrace`, preserved simulated `UPI`/`CARD`/`COD` checkout card, and G3 live order cards.
+    4. **AI Recommendations (`For You`)** (`RecommendationsView.tsx`): warm Cream bento page (*"Your evening, planned."*) pulling real `GET /api/restaurants` + `GET /api/profile/memory` with hero pick, Saffron card, live `"Budget left"` calculation, Leaf allergen checks, Genie quote card, and one-click `+ Add`.
+    5. **Orders & Bag** (`LiveCartPanel.tsx`, `OrderStatusTracker.tsx`): deep plum *"Your bag"* with food thumbnails, real-time totals, cross-city & `> ₹2,000` warnings, and editorial *"Arriving in {eta} minutes."* live SSE tracker with route progress bar, vertical timeline, payment badge, `"GENIE SAYS"` note, `Advance Demo Step`, `Cancel Order`, and mobile `Bag` / `Live Orders` switcher.
+    6. **Browse Restaurants (`Discover`)** (`BrowsePanel.tsx`): warm Cream *"Eat near {user.city}"* with functional cuisine filter pills, price filter presets, ETA filter, `Open only` / `Veg/Jain only` toggles, skeleton loading, Editor's Pick hero card, 2/3-column photo grid, menu hero banner, injection shield badge, allergen blocks, and replace-cart confirmation.
+    7. **Profile** (`ProfileView.tsx`): deep plum dashboard with Saffron monogram, Ember real order count hero card, average order & favorite count cards, dietary/allergen pills, read-only location note, and recent real orders with food photography.
+    8. **Edit Profile** (`EditProfileView.tsx`): warm Cream editorial screen with Ember monogram, budget preset pills + exact custom `₹`, diet pills, allergen toggles + custom input, `Save preferences` (permanent fields only via `PATCH /api/profile`), and `Discard changes`.
+  - **Responsive navigation:** Desktop 5-view pill bar in `Navbar.tsx` (preserving the 6-city Location Switcher + geolocation popover) + floating Aubergine bottom mobile nav bar (`Discover · For You · Genie · Orders · Profile`).
+
+### Key Files
+- Created: `frontend/src/utils/foodImages.ts`, `frontend/src/components/layout/GenieEmblem.tsx`, `frontend/src/components/browse/RecommendationsView.tsx`, `frontend/src/components/auth/ProfileView.tsx`, `frontend/src/components/auth/EditProfileView.tsx`, `frontend/public/images/*.jpg` (9 files)
+- Updated: `frontend/index.html`, `frontend/src/index.css`, `frontend/src/App.tsx`, `frontend/src/components/layout/Navbar.tsx`, `frontend/src/components/auth/AuthScreen.tsx`, `frontend/src/components/chat/{ChatWindow,MessageBubble,SessionSidebar,SafeText,ToolCallTrace}.tsx`, `frontend/src/components/browse/BrowsePanel.tsx`, `frontend/src/components/cart/{LiveCartPanel,OrderStatusTracker}.tsx`, `PROGRESS.md`, `AI_USAGE_LOG.md`, `progressreadme.md`
+
+### Verification
+- `frontend` `npm run build` (`tsc --noEmit && vite build`): **exit 0** (`1652` modules, `dist/assets/index-CX2epuR4.js` `382.98 kB` / `106.81 kB` gzip, `dist/assets/index-DtOCAmRL.css` `66.13 kB` / `11.58 kB` gzip, `9.44s`).
+- Safety scan across `frontend/src/**`: **0** matches for `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `new EventSource`, or hardcoded secrets/DB URLs.
+- Backend & `data/` untouched by the 2.0 UI redesign.
+
 ### Next
-- **Stage 6.5** (if running optional UI/UX polish) or **Stage 7:** M6 Evals, optional bonus polish, docs/architecture write-up, deployment (Render + Vercel), and final verification.
+- **Stage 7:** M6 Evals, optional rate-limit/UX polish, docs/architecture write-up, deployment (Render + Vercel), and final verification.

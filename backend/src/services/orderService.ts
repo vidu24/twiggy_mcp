@@ -1,4 +1,13 @@
-import type { Order, OrderItem, OrderStatus, Prisma, Restaurant } from "@prisma/client";
+import crypto from "crypto";
+import type {
+  Order,
+  OrderItem,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  Prisma,
+  Restaurant,
+} from "@prisma/client";
 import { prisma } from "../config/db";
 import { env } from "../config/env";
 import {
@@ -78,6 +87,9 @@ export interface FormattedOrder {
   etaMinutes: number;
   deliveryAddress: string;
   confirmationId: string;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  paymentRef: string | null;
   items: Array<{
     dishId: string;
     dishName: string;
@@ -198,6 +210,9 @@ function formatOrder(order: OrderWithRelations): FormattedOrder {
     etaMinutes: order.etaMinutes,
     deliveryAddress: order.deliveryAddress,
     confirmationId: order.confirmationId,
+    paymentMethod: order.paymentMethod,
+    paymentStatus: order.paymentStatus,
+    paymentRef: order.paymentRef,
     items: order.items.map((item) => ({
       dishId: item.dishId,
       dishName: item.dishName,
@@ -210,11 +225,51 @@ function formatOrder(order: OrderWithRelations): FormattedOrder {
   };
 }
 
+function buildDeliveredCodPatch(order: OrderWithRelations, nextStatus: OrderStatus) {
+  if (
+    nextStatus === "DELIVERED" &&
+    order.paymentMethod === "COD" &&
+    order.paymentStatus !== "PAID"
+  ) {
+    return {
+      paymentStatus: "PAID" as PaymentStatus,
+      paymentRef:
+        order.paymentRef ?? `MOCK-COD-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+    };
+  }
+  return {};
+}
+
 export async function syncOrderStatusByElapsedTime(
   order: OrderWithRelations,
 ): Promise<OrderWithRelations> {
-  if (order.status === "DELIVERED" || order.status === "CANCELLED") {
+  if (order.status === "CANCELLED") {
     return order;
+  }
+
+  // Ensure already-delivered COD orders (including pre-fix rows) reflect PAID once delivered.
+  if (order.status === "DELIVERED") {
+    const codPatch = buildDeliveredCodPatch(order, "DELIVERED");
+    if (Object.keys(codPatch).length === 0) {
+      return order;
+    }
+    const updated = await prisma.order.updateMany({
+      where: {
+        id: order.id,
+        status: "DELIVERED",
+        paymentMethod: "COD",
+        paymentStatus: "PENDING",
+      },
+      data: codPatch,
+    });
+    if (updated.count === 1) {
+      return { ...order, ...codPatch };
+    }
+    const refreshed = await prisma.order.findUnique({
+      where: { id: order.id },
+      include: { restaurant: true, items: { orderBy: { dishName: "asc" } } },
+    });
+    return refreshed ?? order;
   }
 
   const currentIndex = ORDER_LIFECYCLE.indexOf(order.status);
@@ -231,16 +286,17 @@ export async function syncOrderStatusByElapsedTime(
   }
 
   const targetStatus = ORDER_LIFECYCLE[targetIndex] as OrderStatus;
+  const codPatch = buildDeliveredCodPatch(order, targetStatus);
   const updated = await prisma.order.updateMany({
     where: {
       id: order.id,
       status: order.status,
     },
-    data: { status: targetStatus },
+    data: { status: targetStatus, ...codPatch },
   });
 
   if (updated.count === 1) {
-    return { ...order, status: targetStatus };
+    return { ...order, status: targetStatus, ...codPatch };
   }
 
   const refreshed = await prisma.order.findUnique({
@@ -363,10 +419,17 @@ export async function previewOrder(user: SafeUser): Promise<OrderPreviewResult> 
 
 export async function placeOrder(
   user: SafeUser,
-  input: { confirmationId: string; confirmHighValue?: boolean },
+  input: { confirmationId: string; confirmHighValue?: boolean; paymentMethod?: PaymentMethod },
 ): Promise<FormattedOrder> {
   assertUuid(input.confirmationId, "confirmationId");
   const confirmHighValue = input.confirmHighValue ?? false;
+  const paymentMethod: PaymentMethod = input.paymentMethod ?? "COD";
+  const paymentStatus: PaymentStatus =
+    paymentMethod === "UPI" || paymentMethod === "CARD" ? "PAID" : "PENDING";
+  const paymentRef: string | null =
+    paymentStatus === "PAID"
+      ? `MOCK-${paymentMethod}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`
+      : null;
 
   const createdOrder = await prisma.$transaction(async (tx) => {
     const confirmation = await tx.orderConfirmation.findFirst({
@@ -483,6 +546,9 @@ export async function placeOrder(
         etaMinutes: snapshot.etaMinutes,
         deliveryAddress: snapshot.deliveryAddress,
         confirmationId: confirmation.id,
+        paymentMethod,
+        paymentStatus,
+        paymentRef,
         items: {
           create: snapshot.items.map((item) => ({
             dishId: item.dishId,
@@ -576,13 +642,14 @@ export async function advanceOrderStep(user: SafeUser, orderId: string): Promise
     );
   }
 
+  const codPatch = buildDeliveredCodPatch(order, nextStatus);
   const updated = await prisma.order.updateMany({
     where: {
       id: orderId,
       userId: user.id,
       status: order.status,
     },
-    data: { status: nextStatus },
+    data: { status: nextStatus, ...codPatch },
   });
 
   if (updated.count !== 1) {

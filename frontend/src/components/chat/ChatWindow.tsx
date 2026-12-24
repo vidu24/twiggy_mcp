@@ -2,12 +2,18 @@ import {
   AlertCircle,
   History,
   Send,
-  Sparkles,
   Square,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { PreferenceMemory, SafeUser, TimelineMessage } from "../../types";
+import type { AddCartResult } from "../../hooks/useCart";
+import type {
+  PaymentMethod,
+  PreferenceMemory,
+  SafeUser,
+  TimelineMessage,
+} from "../../types";
+import { GenieEmblem } from "../layout/GenieEmblem";
 import { MessageBubble } from "./MessageBubble";
 
 interface ChatWindowProps {
@@ -18,9 +24,10 @@ interface ChatWindowProps {
   liveStatusText: string | null;
   error: string | null;
   onDismissError: () => void;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, options?: { paymentMethod?: PaymentMethod }) => void;
   onStopStreaming: () => void;
   onOpenOrders?: (orderId?: string) => void;
+  onAddDish?: (dishId: string) => Promise<AddCartResult>;
 }
 
 function buildStarterPrompts(user: SafeUser): string[] {
@@ -38,10 +45,17 @@ function buildStarterPrompts(user: SafeUser): string[] {
   return [
     `Order something spicy under ₹300 that arrives in 30 minutes${allergyText}, I'm ${dietLabel}`,
     "I'm hungry",
-    `Kuch tasty ${user.diet === "nonveg" ? "biryani" : "veg"} under ₹350 order karo`,
+    `Something filling under ₹${Math.min(user.budget, 400)}`,
     "Track my latest order",
   ];
 }
+
+const FOLLOW_UP_CHIPS = [
+  "Cheaper options",
+  "Less spicy",
+  "Add dessert",
+  "Track my order",
+] as const;
 
 export function ChatWindow({
   user,
@@ -54,6 +68,7 @@ export function ChatWindow({
   onSendMessage,
   onStopStreaming,
   onOpenOrders,
+  onAddDish,
 }: ChatWindowProps) {
   const [draft, setDraft] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -81,32 +96,57 @@ export function ChatWindow({
   const starters = buildStarterPrompts(user);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#FAFAF9]">
+    <div className="flex h-full min-h-0 flex-col bg-[#1F1218] text-[#FFF4E6]">
+      {/* Subtle Genie Context Bar (PDF Page 4) */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#3A2630] bg-[#1F1218]/90 px-4 py-2.5 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#3A2630] to-[#281820] ring-1 ring-[#FFB23F]/45">
+            <GenieEmblem className="h-6 w-6" />
+          </div>
+          <div className="leading-tight">
+            <div className="font-display text-lg text-[#FFF4E6]">Genie</div>
+            <div className="text-[11px] text-[#FFF4E6]/55">
+              Knows you: {user.diet} · ₹{user.budget}
+              {user.allergens.length > 0 ? ` · No ${user.allergens.join(", ")}` : ""}
+            </div>
+          </div>
+        </div>
+
+        <span className="hidden rounded-full bg-[#3A2630] px-3 py-1 text-[11px] font-bold capitalize text-[#7BE0A0] ring-1 ring-[#7BE0A0]/30 sm:inline-flex">
+          Diet: {user.diet}
+        </span>
+      </div>
+
+      {/* Chat Thread */}
       <div className="scroll-pane flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pb-2">
           {messages.length === 0 ? (
-            <div className="py-6 sm:py-10">
-              <div className="mb-6 flex flex-col items-center text-center">
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-100 text-orange-600 ring-1 ring-orange-200">
-                  <Sparkles className="h-6 w-6" />
+            <div className="animate-fade-up py-6 sm:py-10">
+              <div className="mb-7 flex flex-col items-center text-center">
+                <div className="animate-float mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#3A2630] to-[#281820] shadow-2xl shadow-[#FF5A1F]/25 ring-2 ring-[#FFB23F]/50">
+                  <GenieEmblem className="h-14 w-14" />
                 </div>
-                <h1 className="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">
+                <h1 className="font-display text-3xl text-[#FFF4E6] sm:text-4xl">
                   What are you craving, {user.name.split(" ")[0]}?
                 </h1>
-                <p className="mt-1 max-w-md text-sm text-stone-500">
-                  Genie orders through <code className="rounded bg-stone-200/70 px-1 font-mono text-xs">/mcp</code> with live diet, allergen, closed-restaurant, and confirmation guardrails.
+                <p className="mt-2 max-w-md text-sm text-[#FFF4E6]/60">
+                  Every search, diet check, allergen guard, and order confirmation runs live over{" "}
+                  <code className="rounded bg-[#3A2630] px-1.5 py-0.5 font-mono text-xs text-[#FFB23F]">
+                    /mcp
+                  </code>
+                  .
                 </p>
               </div>
 
               {memory && memory.totalOrders > 0 && memory.usualSuggestionText && (
-                <div className="mb-5 rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 to-amber-50/70 p-4 shadow-xs">
-                  <div className="flex items-start justify-between gap-3">
+                <div className="mb-5 rounded-3xl border border-[#FFB23F]/30 bg-gradient-to-br from-[#3A2630] to-[#281820] p-5 shadow-xl">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-orange-800">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#FFB23F]">
                         <History className="h-3.5 w-3.5" />
-                        <span>Order Again? · Safe Favorites</span>
+                        <span>Order again · Safe favorite</span>
                       </div>
-                      <p className="mt-1 text-sm font-semibold text-stone-900">
+                      <p className="font-display mt-1 text-xl text-[#FFF4E6]">
                         {memory.usualSuggestionText}
                       </p>
                       {memory.favoriteDishes.length > 0 && (
@@ -114,7 +154,7 @@ export function ChatWindow({
                           {memory.favoriteDishes.slice(0, 3).map((dish) => (
                             <span
                               key={dish.dishId}
-                              className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-stone-700 ring-1 ring-orange-200/80"
+                              className="rounded-full bg-[#1F1218]/75 px-3 py-0.5 text-[11px] font-medium text-[#FFF4E6]/85 ring-1 ring-white/10"
                             >
                               {dish.dishName} · ₹{dish.price}
                             </span>
@@ -126,7 +166,7 @@ export function ChatWindow({
                       type="button"
                       disabled={streaming}
                       onClick={() => onSendMessage(memory.usualSuggestionText!)}
-                      className="shrink-0 rounded-xl bg-orange-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-orange-700 disabled:opacity-50"
+                      className="shrink-0 self-start rounded-full bg-[#FF5A1F] px-4 py-2 text-xs font-bold text-[#1F1218] shadow-md transition hover:bg-[#ff6d38] disabled:opacity-50 sm:self-center"
                     >
                       Order usual
                     </button>
@@ -134,14 +174,14 @@ export function ChatWindow({
                 </div>
               )}
 
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 {starters.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
                     disabled={streaming}
                     onClick={() => onSendMessage(prompt)}
-                    className="rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-left text-xs font-medium text-stone-700 shadow-xs transition hover:border-orange-300 hover:bg-orange-50/40 disabled:opacity-50"
+                    className="rounded-2xl border border-[#4A313E] bg-[#281820] px-4 py-3.5 text-left text-xs font-medium leading-relaxed text-[#FFF4E6]/85 transition hover:border-[#FFB23F]/60 hover:bg-[#3A2630] hover:text-[#FFF4E6] disabled:opacity-50"
                   >
                     {prompt}
                   </button>
@@ -154,19 +194,22 @@ export function ChatWindow({
                 key={message.id}
                 message={message}
                 disabledActions={streaming}
-                onQuickConfirm={(text) => onSendMessage(text)}
+                onQuickConfirm={(text, paymentMethod) =>
+                  onSendMessage(text, paymentMethod ? { paymentMethod } : undefined)
+                }
                 onRequestChange={() => {
                   inputRef.current?.focus();
                   setDraft("Wait, I'd like to change something: ");
                 }}
                 onOpenOrders={onOpenOrders}
+                onAddDish={onAddDish}
               />
             ))
           )}
 
           {streaming && liveStatusText && (
-            <div className="flex items-center gap-2 pl-10 text-xs font-medium text-stone-500">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />
+            <div className="flex items-center gap-2 pl-11 text-xs font-medium text-[#FFB23F]/85">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF5A1F]" />
               <span>{liveStatusText}</span>
             </div>
           )}
@@ -175,15 +218,16 @@ export function ChatWindow({
         </div>
       </div>
 
+      {/* Error Bar */}
       {error && (
-        <div className="border-t border-rose-200 bg-rose-50 px-4 py-2">
-          <div className="mx-auto flex max-w-3xl items-center gap-2 text-xs text-rose-800">
-            <AlertCircle className="h-4 w-4 shrink-0" />
+        <div className="border-t border-rose-400/30 bg-rose-500/15 px-4 py-2.5">
+          <div className="mx-auto flex max-w-3xl items-center gap-2 text-xs text-rose-200">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-300" />
             <span className="flex-1">{error}</span>
             <button
               type="button"
               onClick={onDismissError}
-              className="rounded p-0.5 hover:bg-rose-100"
+              className="rounded-full p-0.5 hover:bg-white/10"
               aria-label="Dismiss error"
             >
               <X className="h-3.5 w-3.5" />
@@ -192,47 +236,61 @@ export function ChatWindow({
         </div>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        className="border-t border-stone-200 bg-white px-4 py-3 sm:px-6"
-      >
-        <div className="mx-auto flex max-w-3xl items-end gap-2">
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={draft}
-            disabled={streaming}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={
-              streaming
-                ? "Genie is working..."
-                : "Ask Genie to find food, edit cart, preview, or track orders..."
-            }
-            className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-stone-300 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-100 disabled:opacity-60"
-          />
-
-          {streaming ? (
-            <button
-              type="button"
-              onClick={onStopStreaming}
-              className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-stone-800 px-3.5 text-xs font-semibold text-white transition hover:bg-stone-900"
-            >
-              <Square className="h-3.5 w-3.5 fill-current" />
-              Stop
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!draft.trim()}
-              className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-orange-600 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <Send className="h-3.5 w-3.5" />
-              Send
-            </button>
+      {/* Quick Follow-Up Chips (PDF Page 4) + Pill Composer */}
+      <div className="border-t border-[#3A2630] bg-[#1A0F14] px-4 pb-20 pt-2.5 sm:px-6 md:pb-3.5">
+        <div className="mx-auto max-w-3xl">
+          {messages.length > 0 && !streaming && (
+            <div className="no-scrollbar mb-2.5 flex gap-2 overflow-x-auto pb-0.5">
+              {FOLLOW_UP_CHIPS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => onSendMessage(chip)}
+                  className="shrink-0 rounded-full border border-[#4A313E] bg-[#281820] px-3.5 py-1.5 text-[11px] font-semibold text-[#FFF4E6]/80 transition hover:border-[#FFB23F]/60 hover:bg-[#3A2630] hover:text-[#FFF4E6]"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
           )}
+
+          <form
+            onSubmit={handleSubmit}
+            className="flex items-center gap-2 rounded-full border border-[#4A313E] bg-[#281820] p-1.5 pl-4 transition focus-within:border-[#FF5A1F] focus-within:ring-2 focus-within:ring-[#FF5A1F]/25"
+          >
+            <textarea
+              ref={inputRef}
+              rows={1}
+              value={draft}
+              disabled={streaming}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={streaming ? "Genie is working..." : "Ask Genie anything..."}
+              className="max-h-24 flex-1 resize-none bg-transparent py-1.5 text-sm text-[#FFF4E6] placeholder:text-[#FFF4E6]/40 focus:outline-none disabled:opacity-60"
+            />
+
+            {streaming ? (
+              <button
+                type="button"
+                onClick={onStopStreaming}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#3A2630] px-4 text-xs font-bold text-[#FFF4E6] transition hover:bg-[#4A313E]"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                Stop
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!draft.trim()}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#FF5A1F] px-5 text-xs font-bold text-[#1F1218] shadow-md shadow-[#FF5A1F]/25 transition hover:bg-[#ff6d38] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Send
+              </button>
+            )}
+          </form>
         </div>
-      </form>
+      </div>
     </div>
   );
 }

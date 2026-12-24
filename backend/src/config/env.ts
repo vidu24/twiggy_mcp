@@ -56,6 +56,7 @@ const envSchema = z.object({
   LLM_BASE_URL: optionalUrlString,
   LLM_MODEL: optionalNonEmptyString,
   MCP_INTERNAL_BASE_URL: optionalUrlString,
+  GOOGLE_CLIENT_ID: optionalNonEmptyString,
   AGENT_MAX_STEPS: z.preprocess((value) => {
     if (value === undefined || value === "") {
       return "8";

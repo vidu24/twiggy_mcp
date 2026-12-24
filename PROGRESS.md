@@ -7,4 +7,6 @@
 - Completed: Stage 5 (M4 Genie Agent over /mcp, G1 SSE streaming + tool trace, code-level confirmation gate, Gemini @google/genai + optional OpenAI-compat fallback, G2 preference memory, G3 live order SSE, deterministic tests)
 - Completed: Stage 6 (Frontend React + Vite + Tailwind app)
 - Completed: Stage 6.25 (Official twiggy_genie_v1 dataset audit, seed mappers w/ --reset-catalog, CITY_CENTERS alignment, sanitizer hardening, dynamic test fixtures, Neon re-seed & 35/35 passing tests)
-- Next: Stage 6.5 (Optional UI/UX polish) / Stage 7 (M6 Evals, Optional Bonus, Docs, Deployment & Final Verification)
+- Completed: Stage 6.5 (Session isolation/logout cleanup, top-bar 6-city Location switcher w/ geolocation, read-only Profile view/edit split, tool-efficiency & step-limit preview fallback, natural confirmation phrasing incl. "do it", backward-compatible simulated UPI/CARD/COD payments, optional Google Sign-In; 37/37 tests passing + live 2-turn "do it" check)
+- Completed: Twiggy Genie 2.0 UI/UX Redesign (Ember #FF5A1F / Saffron #FFB23F / Cream #FFF4E6 / Aubergine #3A2630 / Deep Plum #1F1218 / Leaf #7BE0A0, DM Serif Display + DM Sans, 9 bundled editorial food photographs + bespoke SVG GenieEmblem, redesigned Login, 2-step Signup, AI Genie w/ live MCP dish cards, For You Recommendations, Discover w/ cuisine/price filters, Your Bag + Live Orders Tracker, Profile Dashboard & Warm Cream Edit Profile — zero backend changes)
+- Next: Stage 7 (M6 Evals, Optional Bonus, Docs, Deployment & Final Verification)

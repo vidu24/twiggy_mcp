@@ -33,9 +33,21 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum PaymentMethod {
+  UPI
+  CARD
+  COD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+}
+
 model User {
   id            String              @id @default(uuid()) @db.Uuid
   email         String              @unique
+  googleSub     String?             @unique
   passwordHash  String
   name          String
   city          String
@@ -141,8 +153,11 @@ model Order {
   totalAmount     Int
   etaMinutes      Int
   deliveryAddress String
-  confirmationId  String      @unique
-  createdAt       DateTime    @default(now())
+  confirmationId  String        @unique
+  paymentMethod   PaymentMethod @default(COD)
+  paymentStatus   PaymentStatus @default(PENDING)
+  paymentRef      String?
+  createdAt       DateTime      @default(now())
   updatedAt       DateTime    @updatedAt
   items           OrderItem[]
 

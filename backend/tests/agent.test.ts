@@ -149,28 +149,56 @@ describe("Stage 5 Confirmation Gate Unit Tests", () => {
       "yes",
       "Yes!",
       "yep",
+      "yup",
       "sure, go ahead",
       "confirm",
+      "confirm it",
       "place the order",
       "haan kar do",
+      "thik hai order kar do",
       "ok place it",
+      "ok do it",
+      "ok order it",
+      "do it",
+      "just do it",
+      "then do it",
+      "let's do it",
+      "go ahead",
+      "go ahead and order",
+      "go for it",
+      "order it",
+      "buy it",
+      "submit",
+      "lock it in",
+      "sounds good, order it",
       "Yes, please place the order",
+      "Yes, place my order via UPI",
+      "Yes, place my order via CARD",
+      "Yes, place my order via COD",
       "yes please go ahead",
       "ok please confirm",
       "please place the order",
+      "do it 👍",
     ]) {
       assert.equal(isExplicitYesConfirmation(yes), true, `Expected affirmative for "${yes}"`);
     }
 
     for (const no of [
       "no",
+      "nope",
       "wait",
       "not yet",
       "cancel",
+      "stop",
       "don't order",
+      "do not",
+      "do it later",
       "yes, but change the dish",
       "yes, add a drink",
       "yes, swap it",
+      "yes, remove the rice",
+      "make it two",
+      "how much?",
       "maybe later",
       "yes?",
       "",
@@ -249,6 +277,9 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     const sessionA = await prisma.chatSession.create({
       data: { userId: userA.user.id, title: "A's private order" },
     });
+    const sessionB = await prisma.chatSession.create({
+      data: { userId: userB.user.id, title: "B's private order" },
+    });
 
     const bGet = await fetch(`${baseUrl}/api/chat/sessions/${sessionA.id}`, {
       headers: { authorization: `Bearer ${userB.token}` },
@@ -267,6 +298,15 @@ describe("Stage 5 Genie Agent, G1 Trace, G2 Memory & G3 Order SSE", () => {
     assert.equal(aList.status, 200);
     const listBody = (await aList.json()) as { sessions: Array<{ id: string }> };
     assert.ok(listBody.sessions.some((s) => s.id === sessionA.id));
+    assert.ok(!listBody.sessions.some((s) => s.id === sessionB.id));
+
+    const bList = await fetch(`${baseUrl}/api/chat/sessions`, {
+      headers: { authorization: `Bearer ${userB.token}` },
+    });
+    assert.equal(bList.status, 200);
+    const bListBody = (await bList.json()) as { sessions: Array<{ id: string }> };
+    assert.ok(bListBody.sessions.some((s) => s.id === sessionB.id));
+    assert.ok(!bListBody.sessions.some((s) => s.id === sessionA.id));
   });
 
   it("2. dogfoods /mcp for search -> add -> preview, emits G1 trace events, and persists messages", async () => {

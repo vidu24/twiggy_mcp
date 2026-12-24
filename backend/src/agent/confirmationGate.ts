@@ -27,18 +27,32 @@ const NEGATION_OR_HEDGE_PATTERNS: readonly RegExp[] = [
   /\?/,
 ];
 
+const PAYMENT_SUFFIX = "(?:\\s+via\\s+(?:upi|card|cod|cash(?:\\s+on\\s+delivery)?))?";
+
 const AFFIRMATIVE_PATTERNS: readonly RegExp[] = [
-  /^(?:yes|y|yep|yup|yeah|sure|ok|okay|fine|alright|confirm|confirmed|proceed|approved|haan|ha|han|ji\s+haan|haan\s+ji)$/,
-  /^(?:yes|yep|yup|yeah|sure|ok|okay|haan|ha)[\s,!.]*(?:please[\s,!]+)?(?:confirm|confirmed|place\s+(?:it|the\s+order|my\s+order|order)|go\s+ahead|order\s+it|proceed|do\s+it|book\s+it|kar\s+do|kardo|theek\s+hai|please)?[\s!.]*$/,
-  /^(?:please[\s,!]+)?(?:place\s+(?:it|the\s+order|my\s+order|order)|go\s+ahead(?:\s+and\s+(?:place|order)\s+it)?|order\s+it|book\s+it|do\s+it|proceed|kar\s+do|kardo|confirm\s+(?:the\s+order|my\s+order|order|it))[\s!.]*$/,
+  new RegExp(
+    `^(?:yes|y|yep|yup|yeah|sure|ok|okay|fine|alright|confirm|confirmed|proceed|approved|submit|lock\\s+it\\s+in|haan|ha|han|ji\\s+haan|haan\\s+ji|thik\\s+hai|theek\\s+hai|sounds\\s+good)${PAYMENT_SUFFIX}$`,
+  ),
+  new RegExp(
+    `^(?:yes|yep|yup|yeah|sure|ok|okay|alright|haan|ha|thik\\s+hai|theek\\s+hai|sounds\\s+good|great|cool)[\\s,!.]*(?:then\\s+|just\\s+|please[\\s,!]+)?(?:confirm(?:\\s+it|\\s+the\\s+order|\\s+my\\s+order|\\s+order)?|confirmed|place\\s+(?:it|the\\s+order|my\\s+order|order)|go\\s+ahead(?:\\s+and\\s+(?:place|order)(?:\\s+it)?)?|go\\s+for\\s+it|order\\s+it|buy\\s+it|submit(?:\\s+it)?|lock\\s+it\\s+in|proceed|do\\s+it|let'?s\\s+do\\s+it|book\\s+it|order\\s+kar\\s+do|kar\\s+do|kardo|theek\\s+hai|please)?${PAYMENT_SUFFIX}[\\s!.]*$`,
+  ),
+  new RegExp(
+    `^(?:then\\s+|just\\s+|please[\\s,!]+)?(?:place\\s+(?:it|the\\s+order|my\\s+order|order)|go\\s+ahead(?:\\s+and\\s+(?:place|order)(?:\\s+it)?)?|go\\s+for\\s+it|order\\s+it|buy\\s+it|book\\s+it|do\\s+it|let'?s\\s+do\\s+it|submit(?:\\s+it)?|lock\\s+it\\s+in|proceed|order\\s+kar\\s+do|kar\\s+do|kardo|confirm\\s+(?:the\\s+order|my\\s+order|order|it)|please\\s+confirm)${PAYMENT_SUFFIX}[\\s!.]*$`,
+  ),
 ];
 
 const EXPLICIT_HIGH_VALUE_PATTERNS: readonly RegExp[] = [
-  /\b(?:confirm|approve|yes|proceed|go\s+ahead|place)\b.{0,45}\b(?:high[- ]value|total|amount|₹|rs\.?|inr|\d{4,})\b/i,
+  /\b(?:confirm|approve|yes|yeah|yep|yup|ok|okay|proceed|go\s+ahead|do\s+it|place|order|buy|submit|lock\s+it\s+in)\b.{0,45}\b(?:high[- ]value|total|amount|₹|rs\.?|inr|\d{4,})\b/i,
 ];
 
 function normalizeMessage(message: string): string {
   return message.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function stripTrailingDecorations(text: string): string {
+  return text
+    .replace(/[\s.!,\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]+$/gu, "")
+    .trim();
 }
 
 /**
@@ -51,8 +65,8 @@ export function isExplicitYesConfirmation(message: string): boolean {
     return false;
   }
 
-  // Strip trailing harmless punctuation before checking patterns
-  const trimmedPunct = cleaned.replace(/[.!]+$/g, "").trim();
+  // Strip trailing harmless punctuation/emojis before checking patterns
+  const trimmedPunct = stripTrailingDecorations(cleaned);
   if (!trimmedPunct) {
     return false;
   }

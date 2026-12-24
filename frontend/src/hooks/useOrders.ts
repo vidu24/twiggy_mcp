@@ -16,6 +16,8 @@ export function useOrders(
 
   const streamsRef = useRef<Map<string, AbortController>>(new Map());
   const lastStatusRef = useRef<Map<string, OrderStatus>>(new Map());
+  const tokenRef = useRef<string | null>(token);
+  tokenRef.current = token;
   const statusCallbackRef = useRef(onOrderStatusChange);
   statusCallbackRef.current = onOrderStatusChange;
 
@@ -53,31 +55,38 @@ export function useOrders(
   }, []);
 
   const refreshOrders = useCallback(async () => {
-    if (!token) {
+    const reqToken = token;
+    if (!reqToken) {
       setOrders([]);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<{ count: number; orders: Order[] }>("/api/orders", { token });
+      const res = await apiFetch<{ count: number; orders: Order[] }>("/api/orders", {
+        token: reqToken,
+      });
+      if (tokenRef.current !== reqToken) return;
       for (const order of res.orders) {
         lastStatusRef.current.set(order.id, order.status);
       }
       setOrders(res.orders);
     } catch (err) {
+      if (tokenRef.current !== reqToken) return;
       setError(friendlyErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (tokenRef.current === reqToken) {
+        setLoading(false);
+      }
     }
   }, [token]);
 
   useEffect(() => {
+    stopAllStreams();
+    lastStatusRef.current.clear();
+    setOrders([]);
+    setError(null);
     if (!token) {
-      stopAllStreams();
-      lastStatusRef.current.clear();
-      setOrders([]);
-      setError(null);
       return;
     }
     void refreshOrders();

@@ -27,6 +27,12 @@ const loginSchema = z.object({
   password: z.string().min(1).max(200),
 });
 
+const googleLoginSchema = z
+  .object({
+    idToken: z.string().trim().min(10).max(5000),
+  })
+  .strict();
+
 const updateProfileSchema = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
@@ -57,6 +63,15 @@ router.post(
   asyncHandler(async (req, res) => {
     const input = loginSchema.parse(req.body);
     const result = await authService.login(input);
+    res.status(200).json(result);
+  }),
+);
+
+router.post(
+  "/api/auth/google",
+  asyncHandler(async (req, res) => {
+    const input = googleLoginSchema.parse(req.body);
+    const result = await authService.loginWithGoogle(input.idToken);
     res.status(200).json(result);
   }),
 );

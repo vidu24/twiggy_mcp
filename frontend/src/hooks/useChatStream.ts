@@ -7,6 +7,7 @@ import type {
   ChatSessionSummary,
   ChatUsage,
   OrderUpdateEvent,
+  PaymentMethod,
   PersistedChatMessage,
   PreferenceMemory,
   TimelineMessage,
@@ -62,55 +63,70 @@ export function useChatStream({ token, onCartUpdated, onOrderPlaced }: UseChatSt
 
   const abortRef = useRef<AbortController | null>(null);
   const seenOrderUpdatesRef = useRef<Set<string>>(new Set());
+  const tokenRef = useRef<string | null>(token);
+  tokenRef.current = token;
   const onCartUpdatedRef = useRef(onCartUpdated);
   onCartUpdatedRef.current = onCartUpdated;
   const onOrderPlacedRef = useRef(onOrderPlaced);
   onOrderPlacedRef.current = onOrderPlaced;
 
   const refreshSessions = useCallback(async () => {
-    if (!token) {
+    const reqToken = token;
+    if (!reqToken) {
       setSessions([]);
       return;
     }
     setSessionsLoading(true);
     try {
-      const res = await apiFetch<{ sessions: ChatSessionSummary[] }>("/api/chat/sessions", { token });
+      const res = await apiFetch<{ sessions: ChatSessionSummary[] }>("/api/chat/sessions", {
+        token: reqToken,
+      });
+      if (tokenRef.current !== reqToken) return;
       setSessions(res.sessions);
     } catch (err) {
+      if (tokenRef.current !== reqToken) return;
       setError(friendlyErrorMessage(err));
     } finally {
-      setSessionsLoading(false);
+      if (tokenRef.current === reqToken) {
+        setSessionsLoading(false);
+      }
     }
   }, [token]);
 
   const refreshMemory = useCallback(async () => {
-    if (!token) {
+    const reqToken = token;
+    if (!reqToken) {
       setMemory(null);
       return;
     }
     setMemoryLoading(true);
     try {
-      const res = await apiFetch<{ memory: PreferenceMemory }>("/api/profile/memory", { token });
+      const res = await apiFetch<{ memory: PreferenceMemory }>("/api/profile/memory", {
+        token: reqToken,
+      });
+      if (tokenRef.current !== reqToken) return;
       setMemory(res.memory);
     } catch {
       // Memory card is optional; fail softly without blocking chat.
     } finally {
-      setMemoryLoading(false);
+      if (tokenRef.current === reqToken) {
+        setMemoryLoading(false);
+      }
     }
   }, [token]);
 
   useEffect(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    seenOrderUpdatesRef.current.clear();
+    setSessions([]);
+    setActiveSessionId(null);
+    setMessages([]);
+    setStreaming(false);
+    setLiveStatusText(null);
+    setError(null);
+    setMemory(null);
     if (!token) {
-      abortRef.current?.abort();
-      abortRef.current = null;
-      seenOrderUpdatesRef.current.clear();
-      setSessions([]);
-      setActiveSessionId(null);
-      setMessages([]);
-      setStreaming(false);
-      setLiveStatusText(null);
-      setError(null);
-      setMemory(null);
       return;
     }
     void refreshSessions();
@@ -167,11 +183,13 @@ export function useChatStream({ token, onCartUpdated, onOrderPlaced }: UseChatSt
       setLiveStatusText(null);
       setError(null);
 
+      const reqToken = token;
       try {
         const res = await apiFetch<{
           session: ChatSessionDetail;
           messages: PersistedChatMessage[];
-        }>(`/api/chat/sessions/${encodeURIComponent(sessionId)}`, { token });
+        }>(`/api/chat/sessions/${encodeURIComponent(sessionId)}`, { token: reqToken });
+        if (tokenRef.current !== reqToken) return;
 
         setActiveSessionId(res.session.id);
 
@@ -243,7 +261,7 @@ export function useChatStream({ token, onCartUpdated, onOrderPlaced }: UseChatSt
   }, []);
 
   const sendMessage = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, options?: { paymentMethod?: PaymentMethod }) => {
       const text = rawText.trim();
       if (!token || !text || streaming) return;
 
@@ -290,6 +308,7 @@ export function useChatStream({ token, onCartUpdated, onOrderPlaced }: UseChatSt
           body: {
             message: text,
             ...(activeSessionId ? { sessionId: activeSessionId } : {}),
+            ...(options?.paymentMethod ? { paymentMethod: options.paymentMethod } : {}),
           },
           signal: controller.signal,
           onEvent: (frame) => {

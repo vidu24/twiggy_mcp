@@ -6,7 +6,7 @@ import { env } from "../config/env";
 import { HIGH_VALUE_ORDER_THRESHOLD } from "../guardrails/budget";
 import { getUserPreferenceMemory } from "../services/memoryService";
 import { HttpError, type SafeUser } from "../utils/auth";
-import { checkPlaceOrderGate } from "./confirmationGate";
+import { checkPlaceOrderGate, isExplicitYesConfirmation } from "./confirmationGate";
 import {
   type AgentMessage,
   type AgentToolDef,
@@ -33,11 +33,14 @@ export interface GenieTurnUsage extends AgentUsage {
   model: string;
 }
 
+export type SupportedPaymentMethod = "UPI" | "CARD" | "COD";
+
 export interface RunGenieTurnParams {
   user: SafeUser;
   authHeader: string;
   sessionId?: string;
   message: string;
+  paymentMethod?: SupportedPaymentMethod;
   mcpBaseUrl?: string;
   llmClient?: LlmClient;
   emit?: (event: string, data: Record<string, unknown>) => void;
@@ -182,7 +185,7 @@ function formatHistoryMessage(msg: {
   let suffix = "";
   if (Array.isArray(msg.toolCallsJson) && msg.toolCallsJson.length > 0) {
     const compact = (msg.toolCallsJson as Array<Record<string, unknown>>)
-      .slice(0, 6)
+      .slice(-8)
       .map((call) => {
         const name = String(call.name ?? "tool");
         const ok = call.ok === false ? "error" : "ok";
@@ -196,6 +199,9 @@ function formatHistoryMessage(msg: {
             .map((item) => `${String(item.dishId)}:${String(item.name)}x${String(item.quantity)}`)
             .join(",");
           return `${name}(${ok}: ${itemIds})`;
+        }
+        if (name === "preview_order" && ok === "ok" && typeof data.confirmationId === "string") {
+          return `${name}(${ok}: confirmationId=${data.confirmationId}, total=₹${String(data.totalAmount ?? 0)})`;
         }
         return `${name}(${ok}${summary ? `: ${summary}` : ""})`;
       })
@@ -215,6 +221,46 @@ function autoTitleFromMessage(message: string): string {
     return oneLine;
   }
   return `${oneLine.slice(0, 45).trimEnd()}...`;
+}
+
+function parsePaymentMethod(value: unknown): SupportedPaymentMethod | undefined {
+  if (value === "UPI" || value === "CARD" || value === "COD") {
+    return value;
+  }
+  return undefined;
+}
+
+function formatDeterministicPreviewReply(preview: Record<string, unknown>): string {
+  const restaurant = preview.restaurant as { name?: string } | undefined;
+  const items = Array.isArray(preview.items)
+    ? (preview.items as Array<Record<string, unknown>>)
+    : [];
+  const totalAmount = Number(preview.totalAmount ?? 0);
+  const etaMinutes = String(preview.etaMinutes ?? "?");
+  const deliveryAddress =
+    typeof preview.deliveryAddress === "string" ? preview.deliveryAddress : "";
+  const requiresHighValue =
+    Boolean(preview.requiresHighValueConfirm) || totalAmount > HIGH_VALUE_ORDER_THRESHOLD;
+
+  const lines: string[] = [
+    `Here is your order summary from **${restaurant?.name ?? "the restaurant"}**:`,
+    ...items.map(
+      (item) =>
+        `- **${String(item.quantity)}x ${String(item.dishName)}** — ₹${String(item.lineTotal ?? Number(item.unitPrice ?? 0) * Number(item.quantity ?? 1))}`,
+    ),
+    `- **Total:** ₹${totalAmount}`,
+    `- **Estimated Delivery:** ${etaMinutes} min`,
+  ];
+  if (deliveryAddress) {
+    lines.push(`- **Delivery Address:** ${deliveryAddress}`);
+  }
+  if (requiresHighValue) {
+    lines.push(
+      `- **High-value order notice:** This total exceeds ₹${HIGH_VALUE_ORDER_THRESHOLD}.`,
+    );
+  }
+  lines.push("Would you like me to place this order? Say yes, do it, or go ahead to confirm.");
+  return lines.join("\n");
 }
 
 function chunkTextForStreaming(text: string): string[] {
@@ -289,6 +335,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<RunGenie
   let pendingHighValueWarned = session.pendingHighValueWarned;
   let pendingCreatedAt = session.pendingCreatedAt;
   let previewCreatedInCurrentTurn = false;
+  let lastPreviewResult: Record<string, unknown> | null = null;
   let highValueBlockedInCurrentTurn = false;
   let finalReply = "";
   let streamedFinalText = false;
@@ -313,9 +360,19 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<RunGenie
 
     const initialCart = parseMcpToolResult(initialCartRaw).data;
     const activeCartSummary = formatCartSummaryForPrompt(initialCart);
+    const userConfirmsPending =
+      pendingConfirmationId !== null &&
+      pendingTotalAmount !== null &&
+      isExplicitYesConfirmation(params.message) &&
+      (pendingTotalAmount <= HIGH_VALUE_ORDER_THRESHOLD || pendingHighValueWarned);
+
     const pendingPreviewSummary =
       pendingConfirmationId && pendingTotalAmount !== null
-        ? `confirmationId=${pendingConfirmationId}, totalAmount=₹${pendingTotalAmount}, highValueWarned=${String(pendingHighValueWarned)}`
+        ? `confirmationId=${pendingConfirmationId}, totalAmount=₹${pendingTotalAmount}, highValueWarned=${String(pendingHighValueWarned)} (already shown in previous turn — call place_order directly if user confirms)${
+            userConfirmsPending
+              ? ` | The user's latest message ("${params.message}") confirms this pending preview. Do NOT call search_restaurants, get_menu, add_to_cart, or preview_order — call place_order({ confirmationId: "${pendingConfirmationId}" }) immediately.`
+              : ""
+          }`
         : null;
 
     const systemPrompt = buildGenieSystemPrompt(
@@ -421,9 +478,12 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<RunGenie
           }
 
           // Code gate decides confirmHighValue — never blindly trust LLM args.
+          const resolvedPaymentMethod =
+            params.paymentMethod ?? parsePaymentMethod(call.args.paymentMethod) ?? "COD";
           const forwardArgs: Record<string, unknown> = {
             confirmationId: pendingConfirmationId,
             confirmHighValue: gate.confirmHighValue,
+            paymentMethod: resolvedPaymentMethod,
           };
 
           const rawResult = await mcpClient.callTool({
@@ -458,6 +518,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<RunGenie
             pendingTotalAmount = null;
             pendingHighValueWarned = false;
             pendingCreatedAt = null;
+            lastPreviewResult = null;
             const updatedCartRaw = await mcpClient.callTool({ name: "view_cart", arguments: {} });
             emit("cart_updated", parseMcpToolResult(updatedCartRaw).data);
           }
@@ -505,6 +566,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<RunGenie
           pendingTotalAmount = null;
           pendingHighValueWarned = false;
           pendingCreatedAt = null;
+          lastPreviewResult = null;
           const updatedCartRaw = await mcpClient.callTool({ name: "view_cart", arguments: {} });
           emit("cart_updated", parseMcpToolResult(updatedCartRaw).data);
         }
@@ -517,6 +579,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<RunGenie
           pendingHighValueWarned = false;
           pendingCreatedAt = new Date();
           previewCreatedInCurrentTurn = true;
+          lastPreviewResult = parsed.data;
         }
 
         toolResultMessages.push({
@@ -535,8 +598,12 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<RunGenie
     }
 
     if (!finalReply) {
-      finalReply =
-        "I checked that for you, but reached the step limit before wrapping up. Please tell me how you'd like to proceed.";
+      if (pendingConfirmationId && lastPreviewResult) {
+        finalReply = formatDeterministicPreviewReply(lastPreviewResult);
+      } else {
+        finalReply =
+          "I checked that for you, but reached the step limit before wrapping up. Please tell me how you'd like to proceed.";
+      }
       streamedFinalText = false;
     }
 

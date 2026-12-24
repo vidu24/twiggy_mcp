@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, ApiError, friendlyErrorMessage } from "../services/api";
 import type { CartState } from "../types";
 
@@ -14,28 +14,35 @@ export function useCart(token: string | null) {
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pulseKey, setPulseKey] = useState(0);
+  const tokenRef = useRef<string | null>(token);
+  tokenRef.current = token;
 
   const refreshCart = useCallback(async () => {
-    if (!token) {
+    const reqToken = token;
+    if (!reqToken) {
       setCart(null);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const next = await apiFetch<CartState>("/api/cart", { token });
+      const next = await apiFetch<CartState>("/api/cart", { token: reqToken });
+      if (tokenRef.current !== reqToken) return;
       setCart(next);
     } catch (err) {
+      if (tokenRef.current !== reqToken) return;
       setError(friendlyErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (tokenRef.current === reqToken) {
+        setLoading(false);
+      }
     }
   }, [token]);
 
   useEffect(() => {
+    setCart(null);
+    setError(null);
     if (!token) {
-      setCart(null);
-      setError(null);
       return;
     }
     void refreshCart();

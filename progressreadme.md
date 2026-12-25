@@ -13,8 +13,8 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 | 5 | Genie Web Agent (`@google/genai`), G1 SSE, G2 Memory, G3 Order SSE | Completed | `04c58e3` |
 | 6 | Frontend (React 19 + Vite 6 + Tailwind v4 + TypeScript) | Completed | `b00d422` |
 | 6.25 | Official `twiggy_genie_v1` dataset audit, seed mappers, sanitizer & dynamic tests | Completed | `fa53954` |
-| 6.5 | Session isolation, Location switcher, Profile view/edit, `"do it"` confirmations, simulated payments & optional Google auth | Completed | Ready to commit |
-| 6.75 | Twiggy Genie 2.0 UI/UX Redesign (brand system, 9 editorial food photos, all 8 screens) | Completed | Ready to commit |
+| 6.5 + 2.0 UI | Fixes, Genie 2.0 redesign, COD paid-on-delivery, order detail & browser history | Completed | `5ca185f` |
+| 6.75 | Code optimization & de-bloat pass (`-579` net lines, 0 unused locals/params) | Completed | Ready to commit |
 | 7 | End-to-end hardening, deployment & final verification | Pending | — |
 
 ---
@@ -275,7 +275,7 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 
 ## Stage 6.75 — Twiggy Genie 2.0 Complete UI/UX Redesign
 
-**Status:** Completed (ready to commit) — `2026-12-24`
+**Status:** Completed (`5ca185f`, incl. Stage 6.5 + COD paid-on-delivery + `OrderDetailView` + History API routing) — `2026-12-24`
 
 ### Summary
 - Redesigned the entire `frontend/` following the **Twiggy Genie — Redesigned App Screens** PDF deck while keeping **zero backend/API/database changes** and preserving every real API integration, guardrail, and Stage 6.5 feature:
@@ -301,5 +301,24 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 - Safety scan across `frontend/src/**`: **0** matches for `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `new EventSource`, or hardcoded secrets/DB URLs.
 - Backend & `data/` untouched by the 2.0 UI redesign.
 
+## Stage 6.75 — Code Optimization & De-Bloat Pass
+
+**Status:** Completed (ready to commit) — `2026-12-25`
+
+### Summary
+- Ran read-only audit (`tsc --noEmit --noUnusedLocals --noUnusedParameters`, dead-file scan, duplicate-helper scan, dependency & CSS usage scan) from clean baseline `5ca185f`.
+- Removed dead code and consolidated exact duplicates (`18 files changed, 92 insertions(+), 671 deletions(-)`, **net `-579` lines**) with zero behavior changes and zero protected invariants altered:
+  - Deleted unreferenced legacy components: `frontend/src/components/auth/ProfileModal.tsx` (`-345`) and `frontend/src/components/layout/SplitLayout.tsx` (`-158`).
+  - Removed dead export `GENIE_MASCOT_URL` from `frontend/src/utils/foodImages.ts` (`-1`).
+  - Centralized `UUID_REGEX` and `redactConnectionString` in `backend/src/utils/auth.ts` (removed duplicates in `app.ts`, `mcp/server.ts`, `mcp/tools.ts`, `middleware/auth.ts`, `services/orderService.ts`).
+  - Centralized `requireUser` in `backend/src/middleware/auth.ts` (removed duplicates in `chatRoutes.ts`, `commerceRoutes.ts`, and inline checks in `authRoutes.ts`).
+  - Collapsed duplicate stateless `405` `GET`/`DELETE` handlers in `backend/src/mcp/server.ts` into `handleStatelessMethodNotAllowed`.
+  - Centralized `DIET_LABELS`, `ORDER_STEPS`, `ORDER_STEP_LABELS`, and `ORDER_GENIE_NOTES` in `frontend/src/types/index.ts` (reused across `AuthScreen.tsx`, `EditProfileView.tsx`, `ProfileView.tsx`, `OrderDetailView.tsx`, and `OrderStatusTracker.tsx`).
+
+### Verification
+- `backend`: `tsc` (`--max-old-space-size=1024`) **exit 0**; `--noEmit --noUnusedLocals --noUnusedParameters` **0 hits**; `npm test` **37/37 passed, 0 failed** (`33.04s`).
+- `frontend`: `npm run build` **exit 0** (`1653` modules, `dist/assets/index-CfRFTyAx.js` `395.72 kB` / `109.07 kB` gzip, `dist/assets/index-C0M8zcAV.css` `64.56 kB` / `11.23 kB` gzip, `7.33s`); `--noEmit --noUnusedLocals --noUnusedParameters` **0 hits**.
+- Confirmed exact **8** MCP tool names in `backend/src/mcp/tools.ts`, `data/` untouched, Prisma pinned at `6.19.3`, zero `.env` files tracked.
+
 ### Next
-- **Stage 7:** M6 Evals, optional rate-limit/UX polish, docs/architecture write-up, deployment (Render + Vercel), and final verification.
+- **Stage 7:** M6 Evals, optional rate-limit/UX polish, docs/architecture write-up (`README.md` + `ARCHITECTURE.md`), deployment (Render + Vercel), and final verification.

@@ -4,7 +4,7 @@ import { resolveOrCreateSession, runGenieTurn } from "../agent/genie";
 import { createDefaultLlmClient } from "../agent/llmClient";
 import { prisma } from "../config/db";
 import { env } from "../config/env";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, requireUser } from "../middleware/auth";
 import { getUserPreferenceMemory } from "../services/memoryService";
 import { getOrderById } from "../services/orderService";
 import { asyncHandler, HttpError } from "../utils/auth";
@@ -37,13 +37,6 @@ function initSseHeaders(res: Response): void {
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders();
-}
-
-function requireUser(user: Express.Request["user"]) {
-  if (!user) {
-    throw new HttpError(401, "UNAUTHORIZED", "Missing authenticated user");
-  }
-  return user;
 }
 
 const router = Router();

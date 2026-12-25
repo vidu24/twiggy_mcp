@@ -1,7 +1,7 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { Router, type Request, type Response } from "express";
 import { authenticateBearerHeader } from "../middleware/auth";
-import { HttpError, type SafeUser } from "../utils/auth";
+import { HttpError, redactConnectionString, type SafeUser } from "../utils/auth";
 import { createTwiggyMcpServer } from "./tools";
 
 function sendUnauthorized(res: Response): void {
@@ -14,10 +14,6 @@ function sendUnauthorized(res: Response): void {
     },
     id: null,
   });
-}
-
-function redactConnectionString(message: string): string {
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "postgresql://***");
 }
 
 async function requireMcpAuth(req: Request, res: Response): Promise<SafeUser | null> {
@@ -86,7 +82,7 @@ mcpRouter.post("/", async (req: Request, res: Response) => {
   }
 });
 
-mcpRouter.get("/", async (req: Request, res: Response) => {
+async function handleStatelessMethodNotAllowed(req: Request, res: Response): Promise<void> {
   try {
     const user = await requireMcpAuth(req, res);
     if (!user) {
@@ -103,7 +99,7 @@ mcpRouter.get("/", async (req: Request, res: Response) => {
     });
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error);
-    console.error("MCP GET handler error:", redactConnectionString(rawMessage));
+    console.error(`MCP ${req.method} handler error:`, redactConnectionString(rawMessage));
     if (!res.headersSent) {
       res.status(500).json({
         jsonrpc: "2.0",
@@ -112,32 +108,7 @@ mcpRouter.get("/", async (req: Request, res: Response) => {
       });
     }
   }
-});
+}
 
-mcpRouter.delete("/", async (req: Request, res: Response) => {
-  try {
-    const user = await requireMcpAuth(req, res);
-    if (!user) {
-      return;
-    }
-    res.setHeader("Allow", "POST");
-    res.status(405).json({
-      jsonrpc: "2.0",
-      error: {
-        code: -32000,
-        message: "Method not allowed in stateless MCP mode. Use POST /mcp.",
-      },
-      id: null,
-    });
-  } catch (error) {
-    const rawMessage = error instanceof Error ? error.message : String(error);
-    console.error("MCP DELETE handler error:", redactConnectionString(rawMessage));
-    if (!res.headersSent) {
-      res.status(500).json({
-        jsonrpc: "2.0",
-        error: { code: -32603, message: "Internal server error" },
-        id: null,
-      });
-    }
-  }
-});
+mcpRouter.get("/", handleStatelessMethodNotAllowed);
+mcpRouter.delete("/", handleStatelessMethodNotAllowed);

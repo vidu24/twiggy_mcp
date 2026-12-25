@@ -9,7 +9,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { Order, OrderStatus } from "../../types";
+import {
+  type Order,
+  ORDER_GENIE_NOTES,
+  ORDER_STEP_LABELS,
+  ORDER_STEPS,
+} from "../../types";
 
 interface OrderStatusTrackerProps {
   orders: Order[];
@@ -23,32 +28,6 @@ interface OrderStatusTrackerProps {
   onCancel: (orderId: string) => void;
   onSelectOrder?: (orderId: string) => void;
 }
-
-const STEPS: readonly OrderStatus[] = [
-  "PLACED",
-  "ACCEPTED",
-  "PREPARING",
-  "OUT_FOR_DELIVERY",
-  "DELIVERED",
-];
-
-const STEP_LABELS: Record<OrderStatus, string> = {
-  PLACED: "Order placed",
-  ACCEPTED: "Confirmed",
-  PREPARING: "Chef is cooking",
-  OUT_FOR_DELIVERY: "On the way",
-  DELIVERED: "Delivered",
-  CANCELLED: "Cancelled",
-};
-
-const GENIE_NOTES: Record<OrderStatus, string> = {
-  PLACED: "Genie sent your order straight to the kitchen. Waiting for acceptance.",
-  ACCEPTED: "Kitchen confirmed! Prep is about to start.",
-  PREPARING: "Freshly cooking right now — we'll ping you live as soon as it's packed.",
-  OUT_FOR_DELIVERY: "Sealed, packed, and on the move to your doorstep.",
-  DELIVERED: "Delivered! Enjoy your meal — rate or reorder anytime from Profile.",
-  CANCELLED: "This order was cancelled cleanly. Ready whenever you want to reorder.",
-};
 
 export function OrderStatusTracker({
   orders,
@@ -134,7 +113,7 @@ export function OrderStatusTracker({
               const isDelivered = order.status === "DELIVERED";
               const canCancel = order.status === "PLACED" || order.status === "ACCEPTED";
               const canAdvance = !isCancelled && !isDelivered;
-              const currentIdx = Math.max(0, STEPS.indexOf(order.status));
+              const currentIdx = Math.max(0, ORDER_STEPS.indexOf(order.status));
               const busy = busyOrderId === order.id;
 
               return (
@@ -200,14 +179,14 @@ export function OrderStatusTracker({
                             <div
                               className="h-1 rounded-full bg-gradient-to-r from-[#FF5A1F] via-[#FFB23F] to-[#7BE0A0] transition-all duration-500"
                               style={{
-                                width: `${(currentIdx / (STEPS.length - 1)) * 100}%`,
+                                width: `${(currentIdx / (ORDER_STEPS.length - 1)) * 100}%`,
                               }}
                             />
                           </div>
                         </div>
                         <div className="mt-2 flex justify-between text-[10px] font-semibold text-[#FFF4E6]/60">
                           <span>Kitchen</span>
-                          <span className="text-[#FFB23F]">{STEP_LABELS[order.status]}</span>
+                          <span className="text-[#FFB23F]">{ORDER_STEP_LABELS[order.status]}</span>
                           <span className={isDelivered ? "text-[#7BE0A0]" : ""}>You</span>
                         </div>
                       </div>
@@ -216,7 +195,7 @@ export function OrderStatusTracker({
                     {/* Vertical Timeline */}
                     {!isCancelled && (
                       <div className="mt-5 space-y-2.5 border-l border-[#4A313E] pl-4">
-                        {STEPS.map((step, idx) => {
+                        {ORDER_STEPS.map((step, idx) => {
                           const done = idx < currentIdx;
                           const active = idx === currentIdx;
                           return (
@@ -239,7 +218,7 @@ export function OrderStatusTracker({
                                       : "text-[#FFF4E6]/35"
                                 }`}
                               >
-                                {STEP_LABELS[step]}
+                                {ORDER_STEP_LABELS[step]}
                               </span>
                               {active && (
                                 <span className="text-[10px] font-semibold text-[#FF5A1F]">
@@ -258,7 +237,7 @@ export function OrderStatusTracker({
                         Genie says
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-[#FFF4E6]/85">
-                        {GENIE_NOTES[order.status]}
+                        {ORDER_GENIE_NOTES[order.status]}
                       </p>
                     </div>
 
@@ -380,7 +359,7 @@ export function OrderStatusTracker({
                           ) : (
                             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#FFB23F]" />
                           )}
-                          {STEP_LABELS[order.status]}
+                          {ORDER_STEP_LABELS[order.status]}
                         </span>
                       </div>
 

@@ -11,7 +11,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { SignupPayload } from "../../hooks/useAuth";
 import { friendlyErrorMessage } from "../../services/api";
-import { COMMON_ALLERGENS, type Diet, INDIAN_CITIES } from "../../types";
+import { COMMON_ALLERGENS, DIET_LABELS, type Diet, INDIAN_CITIES } from "../../types";
 import { HERO_DOSA_URL } from "../../utils/foodImages";
 import { GenieEmblem } from "../layout/GenieEmblem";
 
@@ -56,13 +56,6 @@ const DEMO_ACCOUNTS = [
     password: "TwiggyDemo123!",
   },
 ] as const;
-
-const DIET_LABELS: Record<Diet, string> = {
-  veg: "Vegetarian",
-  jain: "Jain",
-  eggetarian: "Eggetarian",
-  nonveg: "Non-Veg",
-};
 
 export function AuthScreen({
   notice,

@@ -17,7 +17,7 @@ import {
 } from "../guardrails/budget";
 import { assertDishSafeForUser } from "../guardrails/dietAllergen";
 import { sanitizeUntrustedText } from "../guardrails/sanitizer";
-import { HttpError, type SafeUser } from "../utils/auth";
+import { HttpError, type SafeUser, UUID_REGEX } from "../utils/auth";
 import { calculateEtaMinutes, haversineDistanceKm, resolveReferenceCoords } from "../utils/geo";
 
 export const ORDER_LIFECYCLE = [
@@ -29,8 +29,6 @@ export const ORDER_LIFECYCLE = [
 ] as const;
 
 export const CANCELLABLE_STATUSES: readonly OrderStatus[] = ["PLACED", "ACCEPTED"];
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface SnapshotItem {
   dishId: string;

@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
-import { optionalAuth, requireAuth } from "../middleware/auth";
+import { optionalAuth, requireAuth, requireUser } from "../middleware/auth";
 import * as cartService from "../services/cartService";
 import * as orderService from "../services/orderService";
 import * as restaurantService from "../services/restaurantService";
-import { asyncHandler, HttpError } from "../utils/auth";
+import { asyncHandler } from "../utils/auth";
 import { dietSchema } from "./authRoutes";
 
 const spiceLevelSchema = z.enum(["mild", "medium", "spicy", "extra_spicy"]);
@@ -95,13 +95,6 @@ const placeOrderSchema = z
 const orderIdParamsSchema = z.object({
   id: z.string().trim().min(1).max(100),
 });
-
-function requireUser(user: Express.Request["user"]) {
-  if (!user) {
-    throw new HttpError(401, "UNAUTHORIZED", "Missing authenticated user");
-  }
-  return user;
-}
 
 const router = Router();
 

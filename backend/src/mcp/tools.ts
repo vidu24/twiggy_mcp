@@ -16,7 +16,7 @@ import {
   previewOrder,
 } from "../services/orderService";
 import { getRestaurantMenu, searchRestaurants } from "../services/restaurantService";
-import { HttpError, type SafeUser } from "../utils/auth";
+import { HttpError, redactConnectionString, type SafeUser } from "../utils/auth";
 
 const dietSchema = z.enum(["veg", "jain", "eggetarian", "nonveg"]);
 const spiceLevelSchema = z.enum(["mild", "medium", "spicy", "extra_spicy"]);
@@ -195,10 +195,6 @@ function serializeOrder(order: FormattedOrder): SerializedOrder {
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
   };
-}
-
-function redactConnectionString(message: string): string {
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "postgresql://***");
 }
 
 function toToolError(error: unknown) {

@@ -1,4 +1,3 @@
-export const GENIE_MASCOT_URL = "/images/genie-mascot.jpg";
 export const HERO_DOSA_URL = "/images/hero-dosa.jpg";
 
 const CUISINE_IMAGE_MAP: Record<string, string> = {

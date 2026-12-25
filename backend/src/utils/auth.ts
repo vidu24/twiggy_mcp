@@ -90,6 +90,13 @@ export function verifyAccessToken(token: string): { sub: string } {
   return { sub: payload.sub };
 }
 
+export const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function redactConnectionString(message: string): string {
+  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "postgresql://***");
+}
+
 export function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>,
 ): RequestHandler {

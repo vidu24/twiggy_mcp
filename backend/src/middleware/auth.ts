@@ -4,11 +4,18 @@ import {
   HttpError,
   SAFE_USER_SELECT,
   type SafeUser,
+  UUID_REGEX,
   verifyAccessToken,
 } from "../utils/auth";
 
 const BEARER_HEADER_REGEX = /^Bearer\s+(\S+)$/i;
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function requireUser(user: Express.Request["user"]): SafeUser {
+  if (!user) {
+    throw new HttpError(401, "UNAUTHORIZED", "Missing authenticated user");
+  }
+  return user;
+}
 
 /**
  * Reusable Bearer token authenticator for HTTP routes and the Stage 4 MCP server.

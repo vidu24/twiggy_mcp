@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, requireUser } from "../middleware/auth";
 import * as authService from "../services/authService";
-import { asyncHandler, HttpError, isPasswordTooLong } from "../utils/auth";
+import { asyncHandler, isPasswordTooLong } from "../utils/auth";
 
 export const dietSchema = z.enum(["veg", "jain", "eggetarian", "nonveg"]);
 
@@ -80,10 +80,7 @@ router.get(
   "/api/profile",
   requireAuth,
   asyncHandler(async (req, res) => {
-    if (!req.user) {
-      throw new HttpError(401, "UNAUTHORIZED", "Missing authenticated user");
-    }
-    const user = await authService.getProfile(req.user.id);
+    const user = await authService.getProfile(requireUser(req.user).id);
     res.status(200).json({ user });
   }),
 );
@@ -92,11 +89,8 @@ router.patch(
   "/api/profile",
   requireAuth,
   asyncHandler(async (req, res) => {
-    if (!req.user) {
-      throw new HttpError(401, "UNAUTHORIZED", "Missing authenticated user");
-    }
     const patch = updateProfileSchema.parse(req.body);
-    const user = await authService.updateProfile(req.user.id, patch);
+    const user = await authService.updateProfile(requireUser(req.user).id, patch);
     res.status(200).json({ user });
   }),
 );

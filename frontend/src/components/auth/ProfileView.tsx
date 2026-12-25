@@ -7,7 +7,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import type { Order, PreferenceMemory, SafeUser } from "../../types";
+import { DIET_LABELS, type Order, type PreferenceMemory, type SafeUser } from "../../types";
 import { getInitials, resolveFoodImage } from "../../utils/foodImages";
 
 interface ProfileViewProps {
@@ -21,13 +21,6 @@ interface ProfileViewProps {
   onOpenGenie: () => void;
   onLogout: () => void;
 }
-
-const DIET_LABELS: Record<SafeUser["diet"], string> = {
-  veg: "Vegetarian",
-  jain: "Jain",
-  eggetarian: "Eggetarian",
-  nonveg: "Non-Veg",
-};
 
 export function ProfileView({
   user,

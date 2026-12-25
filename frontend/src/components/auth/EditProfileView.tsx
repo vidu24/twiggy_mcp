@@ -2,7 +2,7 @@ import { AlertCircle, ArrowLeft, Check, Loader2, Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { UpdateProfilePayload } from "../../hooks/useAuth";
 import { friendlyErrorMessage } from "../../services/api";
-import { COMMON_ALLERGENS, type Diet, type SafeUser } from "../../types";
+import { COMMON_ALLERGENS, DIET_LABELS, type Diet, type SafeUser } from "../../types";
 import { getInitials } from "../../utils/foodImages";
 
 interface EditProfileViewProps {
@@ -17,13 +17,6 @@ const BUDGET_PRESETS = [
   { label: "₹500–₹800", value: 750 },
   { label: "₹1,000+", value: 1200 },
 ] as const;
-
-const DIET_LABELS: Record<Diet, string> = {
-  veg: "Vegetarian",
-  jain: "Jain",
-  eggetarian: "Eggetarian",
-  nonveg: "Non-Veg",
-};
 
 export function EditProfileView({ user, onCancel, onSave }: EditProfileViewProps) {
   const [name, setName] = useState(user.name);

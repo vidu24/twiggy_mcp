@@ -7,7 +7,7 @@ import { authRoutes } from "./routes/authRoutes";
 import { chatRoutes } from "./routes/chatRoutes";
 import { commerceRoutes } from "./routes/commerceRoutes";
 import { evalRoutes } from "./routes/evalRoutes";
-import { HttpError } from "./utils/auth";
+import { HttpError, redactConnectionString } from "./utils/auth";
 
 export const app = express();
 
@@ -58,10 +58,6 @@ function isPayloadTooLargeError(error: unknown): boolean {
     return false;
   }
   return (error as { type?: string }).type === "entity.too.large";
-}
-
-function redactConnectionString(message: string): string {
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "postgresql://***");
 }
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {

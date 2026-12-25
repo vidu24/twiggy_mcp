@@ -10,6 +10,39 @@ export type OrderStatus =
   | "DELIVERED"
   | "CANCELLED";
 
+export const DIET_LABELS: Record<Diet, string> = {
+  veg: "Vegetarian",
+  jain: "Jain",
+  eggetarian: "Eggetarian",
+  nonveg: "Non-Veg",
+};
+
+export const ORDER_STEPS: readonly OrderStatus[] = [
+  "PLACED",
+  "ACCEPTED",
+  "PREPARING",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+];
+
+export const ORDER_STEP_LABELS: Record<OrderStatus, string> = {
+  PLACED: "Order placed",
+  ACCEPTED: "Confirmed",
+  PREPARING: "Chef is cooking",
+  OUT_FOR_DELIVERY: "On the way",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
+};
+
+export const ORDER_GENIE_NOTES: Record<OrderStatus, string> = {
+  PLACED: "Genie sent your order straight to the kitchen. Waiting for acceptance.",
+  ACCEPTED: "Kitchen confirmed! Prep is about to start.",
+  PREPARING: "Freshly cooking right now — live updates stream automatically.",
+  OUT_FOR_DELIVERY: "Sealed, packed, and on the move to your doorstep.",
+  DELIVERED: "Delivered! Payment settled and order complete. Enjoy your meal!",
+  CANCELLED: "This order was cancelled cleanly. Payment was not collected.",
+};
+
 export const INDIAN_CITIES = [
   "Bengaluru",
   "Mumbai",

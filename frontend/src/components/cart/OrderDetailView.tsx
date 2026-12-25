@@ -14,7 +14,12 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import type { Order, OrderStatus } from "../../types";
+import {
+  type Order,
+  ORDER_GENIE_NOTES,
+  ORDER_STEP_LABELS,
+  ORDER_STEPS,
+} from "../../types";
 import { resolveFoodImage } from "../../utils/foodImages";
 
 interface OrderDetailViewProps {
@@ -27,32 +32,6 @@ interface OrderDetailViewProps {
   onAdvance: (orderId: string) => void;
   onCancel: (orderId: string) => void;
 }
-
-const STEPS: readonly OrderStatus[] = [
-  "PLACED",
-  "ACCEPTED",
-  "PREPARING",
-  "OUT_FOR_DELIVERY",
-  "DELIVERED",
-];
-
-const STEP_LABELS: Record<OrderStatus, string> = {
-  PLACED: "Order placed",
-  ACCEPTED: "Confirmed",
-  PREPARING: "Chef is cooking",
-  OUT_FOR_DELIVERY: "On the way",
-  DELIVERED: "Delivered",
-  CANCELLED: "Cancelled",
-};
-
-const GENIE_NOTES: Record<OrderStatus, string> = {
-  PLACED: "Genie sent your order straight to the kitchen. Waiting for acceptance.",
-  ACCEPTED: "Kitchen confirmed! Prep is about to start.",
-  PREPARING: "Freshly cooking right now — live updates stream automatically.",
-  OUT_FOR_DELIVERY: "Sealed, packed, and on the move to your doorstep.",
-  DELIVERED: "Delivered! Payment settled and order complete. Enjoy your meal!",
-  CANCELLED: "This order was cancelled cleanly. Payment was not collected.",
-};
 
 function formatDateTime(iso: string): string {
   try {
@@ -113,7 +92,7 @@ export function OrderDetailView({
   const isDelivered = order.status === "DELIVERED";
   const canCancel = order.status === "PLACED" || order.status === "ACCEPTED";
   const canAdvance = !isCancelled && !isDelivered;
-  const currentIdx = Math.max(0, STEPS.indexOf(order.status));
+  const currentIdx = Math.max(0, ORDER_STEPS.indexOf(order.status));
   const PaymentIcon =
     order.paymentMethod === "UPI"
       ? Smartphone
@@ -175,7 +154,7 @@ export function OrderDetailView({
               ) : (
                 <Clock className="h-3.5 w-3.5" />
               )}
-              {STEP_LABELS[order.status]}
+              {ORDER_STEP_LABELS[order.status]}
             </span>
 
             <div className="absolute bottom-4 left-5 right-5">
@@ -211,11 +190,11 @@ export function OrderDetailView({
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#3A2630]">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[#FF5A1F] via-[#FFB23F] to-[#7BE0A0] transition-all duration-500"
-                    style={{ width: `${(currentIdx / (STEPS.length - 1)) * 100}%` }}
+                    style={{ width: `${(currentIdx / (ORDER_STEPS.length - 1)) * 100}%` }}
                   />
                 </div>
                 <div className="mt-4 space-y-2.5 border-l border-[#4A313E] pl-4">
-                  {STEPS.map((step, idx) => {
+                  {ORDER_STEPS.map((step, idx) => {
                     const done = idx < currentIdx;
                     const active = idx === currentIdx;
                     return (
@@ -238,7 +217,7 @@ export function OrderDetailView({
                                 : "text-[#FFF4E6]/35"
                           }`}
                         >
-                          {STEP_LABELS[step]}
+                          {ORDER_STEP_LABELS[step]}
                         </span>
                         {active && (
                           <span className="text-[10px] font-semibold text-[#FF5A1F]">
@@ -257,7 +236,7 @@ export function OrderDetailView({
                 Genie says
               </div>
               <p className="mt-1 text-xs leading-relaxed text-[#FFF4E6]/85">
-                {GENIE_NOTES[order.status]}
+                {ORDER_GENIE_NOTES[order.status]}
               </p>
             </div>
 

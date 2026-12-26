@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: twiggy-mcp-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    healthCheckPath: /health
+    buildCommand: npm ci --include=dev && npx prisma generate && NODE_OPTIONS=--max-old-space-size=460 npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: AGENT_MAX_STEPS
+        value: "8"
+      - key: ORDER_STEP_INTERVAL_MS
+        value: "15000"
+      - key: CONFIRMATION_TTL_MINUTES
+        value: "5"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      # Optional: leave blank on Render if not using Google Sign-In
+      - key: GOOGLE_CLIENT_ID
+        sync: false

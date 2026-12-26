@@ -11,7 +11,8 @@
     "seed:demo": "tsx prisma/seedDemoUsers.ts",
     "prisma:push": "prisma generate && prisma db push",
     "test": "tsx --test tests/*.test.ts",
-    "smoke:genie": "tsx scripts/smokeGenie.ts"
+    "smoke:genie": "tsx scripts/smokeGenie.ts",
+    "eval": "tsx ../evals/runEvals.ts"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",

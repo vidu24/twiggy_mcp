@@ -321,8 +321,14 @@ Detailed, cumulative summary updated after every stage. For the short IDE handof
 - `frontend`: `npm run build` **exit 0** (`1653` modules, `dist/assets/index-CfRFTyAx.js` `395.72 kB` / `109.07 kB` gzip, `dist/assets/index-C0M8zcAV.css` `64.56 kB` / `11.23 kB` gzip, `7.33s`); `--noEmit --noUnusedLocals --noUnusedParameters` **0 hits**.
 - Confirmed exact **8** MCP tool names in `backend/src/mcp/tools.ts`, `data/` untouched, Prisma pinned at `6.19.3`, zero `.env` files tracked.
 
+### Deployment (Live — `2026-12-26`)
+- **Frontend (Vercel):** `https://twiggy-mcp-tau.vercel.app` (deployed in `16s`, Root Directory `frontend`, SPA rewrite active)
+- **Backend (Render Free):** `https://twiggy-mcp-backend.onrender.com` (`/health` verified `{"status":"ok"}`, Blueprint `ce3479d` live in `40.5s`)
+- **Remote MCP Endpoint:** `https://twiggy-mcp-backend.onrender.com/mcp`
+- Live URLs updated in `README.md` (`TO_BE_ADDED_AFTER_DEPLOY` replaced).
+
 ### Next
-- Deploy **Backend** on Render Free (`render.yaml`) and **Frontend** on Vercel (`frontend/`), then replace `TO_BE_ADDED_AFTER_DEPLOY` placeholders in `README.md`.
+- Add `https://twiggy-mcp-tau.vercel.app` to **Authorized JavaScript origins** in Google Cloud OAuth (`Twiggy Genie Web`), run final Incognito + live MCP Inspector smoke checks, then commit & push `README.md`, `PROGRESS.md`, and `progressreadme.md`.
 
 ---
 

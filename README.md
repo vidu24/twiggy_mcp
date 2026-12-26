@@ -8,9 +8,9 @@ AI-powered Indian food delivery commerce backend, stateless Streamable HTTP **MC
 
 | Service | URL |
 | --- | --- |
-| Web App (Vercel) | `TO_BE_ADDED_AFTER_DEPLOY` |
-| Backend API & Health Check (Render Free) | `TO_BE_ADDED_AFTER_DEPLOY` (e.g. `https://<service>.onrender.com/health`) |
-| Remote MCP Endpoint (`Streamable HTTP`) | `TO_BE_ADDED_AFTER_DEPLOY` (e.g. `https://<service>.onrender.com/mcp`) |
+| Web App (Vercel) | https://twiggy-mcp-tau.vercel.app |
+| Backend API & Health Check (Render Free) | https://twiggy-mcp-backend.onrender.com ([/health](https://twiggy-mcp-backend.onrender.com/health)) |
+| Remote MCP Endpoint (`Streamable HTTP`) | `https://twiggy-mcp-backend.onrender.com/mcp` |
 
 > **Render Free tip:** Free web services spin down after inactivity. Hit `GET /health` ~30–60s before a live demo or automated eval run to warm up the instance.
 
